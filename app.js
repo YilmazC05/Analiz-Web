@@ -15,6 +15,16 @@ const LABELS = {
   U35: "3.5 Alt",
 };
 
+const LEAGUE_NAMES = {
+  E0: "İngiltere Premier Lig",
+  SC0: "İskoçya Premiership",
+  T1: "Süper Lig",
+  D1: "Almanya Bundesliga",
+  SP1: "İspanya La Liga",
+  I1: "İtalya Serie A",
+  F1: "Fransa Ligue 1",
+};
+
 const CORE_KEYS = ["MS1", "MSX", "MS2", "KG_VAR", "O25", "U25"];
 
 const dateSelect = document.getElementById("dateSelect");
@@ -58,6 +68,7 @@ function createCard(match, isHighlight = false) {
   const bestKey = match.best;
   const bestProb = match.probs?.[bestKey] ?? 0;
   const bestLabel = LABELS[bestKey] || bestKey;
+  const leagueLabel = LEAGUE_NAMES[match.league_code] || match.league_code || "-";
 
   const card = document.createElement("article");
   card.className = `card${isHighlight ? " is-highlight" : ""}`;
@@ -78,7 +89,7 @@ function createCard(match, isHighlight = false) {
 
   card.innerHTML = `
     <div class="card-head">
-      <span class="league-badge">${match.league_code || "-"}</span>
+      <span class="league-badge">${leagueLabel}</span>
       <span>${formatTime(match.kickoff)}</span>
     </div>
     <div class="teams">
@@ -140,7 +151,7 @@ async function loadDate(dateStr) {
     leagues.forEach((lg) => {
       const opt = document.createElement("option");
       opt.value = lg;
-      opt.textContent = lg;
+      opt.textContent = LEAGUE_NAMES[lg] || lg;
       leagueSelect.appendChild(opt);
     });
 
