@@ -187,6 +187,26 @@ function normalizeMatch(match) {
   let outcome = null;
   if (best && resMatch?.outcomes && typeof resMatch.outcomes[best] === "boolean") {
     outcome = resMatch.outcomes[best];
+  } else if (isFinished && best && hg !== undefined && hg !== null && ag !== undefined && ag !== null) {
+    const h = Number(hg);
+    const a = Number(ag);
+    const total = h + a;
+    if (Number.isFinite(h) && Number.isFinite(a)) {
+      if (best === "MS1") outcome = h > a;
+      else if (best === "MSX") outcome = h === a;
+      else if (best === "MS2") outcome = h < a;
+      else if (best === "1X") outcome = h >= a;
+      else if (best === "12") outcome = h !== a;
+      else if (best === "X2") outcome = h <= a;
+      else if (best === "KG_VAR") outcome = h > 0 && a > 0;
+      else if (best === "KG_YOK") outcome = h === 0 || a === 0;
+      else if (best === "O15") outcome = total > 1.5;
+      else if (best === "U15") outcome = total < 1.5;
+      else if (best === "O25") outcome = total > 2.5;
+      else if (best === "U25") outcome = total < 2.5;
+      else if (best === "O35") outcome = total > 3.5;
+      else if (best === "U35") outcome = total < 3.5;
+    }
   }
 
   const parts = [];
@@ -284,6 +304,7 @@ function createMatchRow(rawMatch, forceHighlight = false) {
     let statusPrefix = "";
     if (match.outcome === true) {
       statusPrefix = "✓ ";
+      badgeStyle = ' style="background:#dcfce7;color:#166534;border-color:#bbf7d0;"';
     } else if (match.outcome === false) {
       statusPrefix = "✗ ";
       badgeStyle = ' style="background:#fee2e2;color:#991b1b;border-color:#fecaca;"';
