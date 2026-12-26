@@ -319,6 +319,7 @@ details.match-row[open] .row-caret {
   border: 1px solid #bfdbfe;
   padding: 0.45rem 0.6rem;
   border-radius: 6px;
+  margin-top: 0.5rem;
   margin-bottom: 0.4rem;
   line-height: 1.4;
 }
@@ -334,6 +335,7 @@ details.match-row[open] .row-caret {
   padding: 0.45rem 0.6rem;
   border-radius: 6px;
   border-left: 3px solid var(--accent);
+  margin-top: 0.45rem;
 }
 
 .status-msg {
@@ -342,6 +344,7 @@ details.match-row[open] .row-caret {
   color: var(--text-muted);
   font-size: 0.9rem;
 }
+
 /* Maçkolik Alt Alta Düzen */
 .mk-summary {
   display: grid;
