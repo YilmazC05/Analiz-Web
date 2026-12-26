@@ -15,7 +15,22 @@ const LABELS = {
   U35: "3.5 Alt",
 };
 
-// En çok oynanan 20 lig (TFF 1. Lig dahil)
+const BSD_ODD_MAP = {
+  home_win: "MS1",
+  draw: "MSX",
+  away_win: "MS2",
+  btts_yes: "KG_VAR",
+  both_teams_to_score_yes: "KG_VAR",
+  btts_no: "KG_YOK",
+  both_teams_to_score_no: "KG_YOK",
+  over_15_goals: "O15",
+  under_15_goals: "U15",
+  over_25_goals: "O25",
+  under_25_goals: "U25",
+  over_35_goals: "O35",
+  under_35_goals: "U35",
+};
+
 const LEAGUE_NAMES = {
   T1: "Türkiye Süper Lig",
   T2: "Türkiye TFF 1. Lig",
@@ -98,6 +113,65 @@ function buildTeamHtml(name, logoUrl) {
   return `<span class="team-item">${logoHtml}<span class="team-name">${name}</span></span>`;
 }
 
+// Hem model raporu (probs/best) hem ham BSD JSON (consensus_odds) icin tekil format
+function normalizeMatch(match) {
+  if (match.probs && match.best) {
+    return {
+      ...match,
+      idKey: match.match_id || match.id,
+      probs: match.probs,
+      best: match.best,
+    };
+  }
+
+  const probs = {};
+  const odds = match.consensus_odds || {};
+  Object.entries(odds).forEach(([k, v]) => {
+    const mapped = BSD_ODD_MAP[k];
+    const num = Number(v);
+    if (mapped && Number.isFinite(num) && num > 1) {
+      probs[mapped] = 1 / num;
+    }
+  });
+
+  // 1X2 olasılıklarını normalize et
+  const sum1x2 = (probs.MS1 || 0) + (probs.MSX || 0) + (probs.MS2 || 0);
+  if (sum1x2 > 0) {
+    if (probs.MS1) probs.MS1 /= sum1x2;
+    if (probs.MSX) probs.MSX /= sum1x2;
+    if (probs.MS2) probs.MS2 /= sum1x2;
+    probs["1X"] = (probs.MS1 || 0) + (probs.MSX || 0);
+    probs["12"] = (probs.MS1 || 0) + (probs.MS2 || 0);
+    probs["X2"] = (probs.MSX || 0) + (probs.MS2 || 0);
+  }
+
+  let best = null;
+  let bestVal = -1;
+  CORE_KEYS.forEach((k) => {
+    if (probs[k] !== undefined && probs[k] > bestVal) {
+      bestVal = probs[k];
+      best = k;
+    }
+  });
+
+  let reason = match.reason || "";
+  if (!reason && match.stats) {
+    const hx = match.stats.home_xg?.value;
+    const ax = match.stats.away_xg?.value;
+    if (hx != null && ax != null) {
+      reason = `Maç xG: ${Number(hx).toFixed(2)} – ${Number(ax).toFixed(2)} (Şut: ${match.stats.shots ?? "-"})`;
+    }
+  }
+
+  return {
+    ...match,
+    idKey: match.match_id || match.id,
+    probs,
+    best,
+    reason,
+  };
+}
+
 function extractXG(reason) {
   if (!reason) return null;
   const m = reason.match(/(\d+(?:\.\d+)?)\s*[–-]\s*(\d+(?:\.\d+)?)/);
@@ -110,6 +184,7 @@ function extractXG(reason) {
 }
 
 function getSpecificNote(match, key) {
+  if (!key) return "Bu maç için henüz oran veya olasılık verisi bulunmuyor.";
   const p = match.probs || {};
   const val = p[key];
   const label = LABELS[key] || key;
@@ -152,10 +227,11 @@ function getSpecificNote(match, key) {
   return `<strong>${label}:</strong> ${pct} (Adil oran ${odd}).`;
 }
 
-function createMatchRow(match, isHighlight = false) {
+function createMatchRow(rawMatch, isHighlight = false) {
+  const match = normalizeMatch(rawMatch);
   const bestKey = match.best;
-  const bestProb = match.probs?.[bestKey] ?? 0;
-  const bestLabel = LABELS[bestKey] || bestKey;
+  const bestProb = bestKey ? (match.probs?.[bestKey] ?? 0) : 0;
+  const bestLabel = bestKey ? (LABELS[bestKey] || bestKey) : "Veri yok";
 
   const details = document.createElement("details");
   details.className = `match-row${isHighlight ? " is-highlight" : ""}`;
@@ -182,13 +258,13 @@ function createMatchRow(match, isHighlight = false) {
         ${buildTeamHtml(match.away, match.away_logo)}
       </span>
       <span class="row-pick">
-        <span class="row-pick-label">${isHighlight ? "★ " : ""}${bestLabel}</span>
-        <span>${formatPct(bestProb)}</span>
+        <span class="row-pick-label">${isHighlight && bestKey ? "★ " : ""}${bestLabel}</span>
+        ${bestKey ? `<span>${formatPct(bestProb)}</span>` : ""}
       </span>
       <span class="row-caret">▾</span>
     </summary>
     <div class="row-body">
-      <div class="prob-grid">${probItemsHtml}</div>
+      ${probItemsHtml ? `<div class="prob-grid">${probItemsHtml}</div>` : ""}
       <div class="market-note">${getSpecificNote(match, bestKey)}</div>
       ${match.reason ? `<div class="reason"><strong>Maç özeti:</strong> ${match.reason}</div>` : ""}
     </div>
@@ -213,8 +289,9 @@ function renderMatches() {
   const highlightSet = new Set(currentData.highlight_ids || []);
 
   const filtered = (currentData.matches || []).filter((m) => {
+    const id = m.match_id || m.id;
     const leagueOk = selectedLeague === "ALL" ? true : m.league_code === selectedLeague;
-    const hlOk = onlyHighlights ? highlightSet.has(m.match_id) : true;
+    const hlOk = onlyHighlights ? highlightSet.has(id) : true;
     return leagueOk && hlOk;
   });
 
@@ -240,9 +317,10 @@ function renderMatches() {
 
       const rowsWrap = document.createElement("div");
       rowsWrap.className = "rows-wrap";
-      groups[code].forEach((m) =>
-        rowsWrap.appendChild(createMatchRow(m, highlightSet.has(m.match_id)))
-      );
+      groups[code].forEach((m) => {
+        const id = m.match_id || m.id;
+        rowsWrap.appendChild(createMatchRow(m, highlightSet.has(id)));
+      });
       groupWrap.appendChild(rowsWrap);
 
       matchList.appendChild(groupWrap);
@@ -268,8 +346,8 @@ async function loadDate(dateStr) {
     });
 
     metaBar.innerHTML = `
-      <span class="meta-chip">Tarih: <strong>${currentData.report_date || dateStr}</strong></span>
-      <span class="meta-chip">Güncelleme: <strong>${formatDateTime(currentData.generated_at)}</strong></span>
+      <span class="meta-chip">Tarih: <strong>${currentData.report_date || currentData.date || dateStr}</strong></span>
+      <span class="meta-chip">Güncelleme: <strong>${formatDateTime(currentData.generated_at || currentData.captured_at)}</strong></span>
       <span class="meta-chip">Maç Sayısı: <strong>${(currentData.matches || []).length}</strong></span>
     `;
 
