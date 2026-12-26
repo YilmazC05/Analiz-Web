@@ -1,16 +1,15 @@
 :root {
-  --bg: #0f172a;
-  --surface: #1e293b;
-  --surface-hover: #263449;
-  --border: #334155;
-  --text: #f8fafc;
-  --text-muted: #94a3b8;
-  --accent: #38bdf8;
-  --best-bg: rgba(16, 185, 129, 0.14);
-  --best-border: #10b981;
-  --best-text: #34d399;
-  --low-odds: #f59e0b;
-  --radius: 14px;
+  --bg: #f1f5f9;
+  --surface: #ffffff;
+  --border: #e2e8f0;
+  --text: #0f172a;
+  --text-muted: #64748b;
+  --accent: #2563eb;
+  --accent-soft: #eff6ff;
+  --best-bg: #ecfdf5;
+  --best-border: #a7f3d0;
+  --best-text: #059669;
+  --radius: 12px;
 }
 
 * {
@@ -28,18 +27,17 @@ body {
 }
 
 .container {
-  max-width: 1120px;
+  max-width: 1080px;
   margin: 0 auto;
   padding: 0 1rem;
 }
 
 .top-bar {
-  background: rgba(15, 23, 42, 0.92);
+  background: var(--surface);
   border-bottom: 1px solid var(--border);
   position: sticky;
   top: 0;
   z-index: 10;
-  backdrop-filter: blur(8px);
 }
 
 .header-inner {
@@ -47,137 +45,149 @@ body {
   flex-wrap: wrap;
   justify-content: space-between;
   align-items: center;
-  gap: 1rem;
-  padding: 1rem 0;
+  gap: 0.75rem;
+  padding: 0.85rem 0;
 }
 
 h1 {
-  font-size: 1.35rem;
+  font-size: 1.25rem;
   font-weight: 700;
+  color: var(--text);
   letter-spacing: -0.02em;
 }
 
 .subtitle {
-  font-size: 0.85rem;
+  font-size: 0.8rem;
   color: var(--text-muted);
 }
 
 .controls {
   display: flex;
-  gap: 0.6rem;
+  gap: 0.5rem;
 }
 
 select {
-  background: var(--surface);
+  background: var(--bg);
   color: var(--text);
   border: 1px solid var(--border);
-  border-radius: 10px;
-  padding: 0.45rem 0.75rem;
-  font-size: 0.9rem;
+  border-radius: 8px;
+  padding: 0.4rem 0.65rem;
+  font-size: 0.85rem;
+  font-weight: 500;
   outline: none;
 }
 
 .meta-bar {
   display: flex;
   flex-wrap: wrap;
-  gap: 0.75rem;
-  margin: 1.25rem 0;
-  font-size: 0.82rem;
+  gap: 0.5rem;
+  margin: 1rem 0;
+  font-size: 0.78rem;
   color: var(--text-muted);
 }
 
 .meta-chip {
   background: var(--surface);
   border: 1px solid var(--border);
-  padding: 0.35rem 0.7rem;
+  padding: 0.3rem 0.65rem;
   border-radius: 999px;
 }
 
 .section-title {
-  font-size: 1.05rem;
-  font-weight: 600;
-  margin: 1.5rem 0 0.9rem;
+  font-size: 0.95rem;
+  font-weight: 700;
+  margin: 1.25rem 0 0.6rem;
   color: var(--text);
+}
+
+.league-group {
+  margin-bottom: 1.25rem;
+}
+
+.league-group-title {
+  font-size: 0.85rem;
+  font-weight: 700;
+  color: var(--accent);
+  background: var(--accent-soft);
+  border: 1px solid #bfdbfe;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  padding: 0.3rem 0.7rem;
+  border-radius: 8px;
+  margin-bottom: 0.6rem;
 }
 
 .cards-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(320px, 1fr));
-  gap: 1rem;
+  grid-template-columns: repeat(auto-fill, minmax(310px, 1fr));
+  gap: 0.75rem;
 }
 
 .card {
   background: var(--surface);
   border: 1px solid var(--border);
   border-radius: var(--radius);
-  padding: 1rem;
+  padding: 0.85rem 0.95rem;
   display: flex;
   flex-direction: column;
-  gap: 0.85rem;
-  transition: border-color 0.2s ease, transform 0.15s ease;
-}
-
-.card:hover {
-  border-color: #475569;
-  transform: translateY(-1px);
+  gap: 0.65rem;
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04);
 }
 
 .card.is-highlight {
   border-color: var(--best-border);
-  box-shadow: 0 0 0 1px rgba(16, 185, 129, 0.2);
+  box-shadow: 0 2px 6px rgba(5, 150, 105, 0.08);
 }
 
 .card-head {
   display: flex;
   justify-content: space-between;
   align-items: center;
-  font-size: 0.78rem;
+  font-size: 0.75rem;
   color: var(--text-muted);
 }
 
-.league-badge {
-  background: rgba(56, 189, 248, 0.14);
-  color: var(--accent);
+.time-badge {
   font-weight: 600;
-  padding: 0.2rem 0.55rem;
-  border-radius: 6px;
+  color: var(--text);
 }
 
 .teams {
-  font-size: 1.1rem;
+  font-size: 0.98rem;
   font-weight: 700;
   display: flex;
   justify-content: space-between;
   align-items: center;
-  gap: 0.5rem;
+  gap: 0.4rem;
 }
 
 .vs {
   color: var(--text-muted);
-  font-size: 0.8rem;
+  font-size: 0.75rem;
   font-weight: 500;
 }
 
 .best-box {
   background: var(--best-bg);
   border: 1px solid var(--best-border);
-  border-radius: 10px;
-  padding: 0.65rem 0.8rem;
+  border-radius: 8px;
+  padding: 0.5rem 0.7rem;
   display: flex;
   justify-content: space-between;
   align-items: center;
 }
 
 .best-label {
-  font-size: 0.75rem;
+  font-size: 0.68rem;
   color: var(--best-text);
-  font-weight: 600;
+  font-weight: 700;
   text-transform: uppercase;
   letter-spacing: 0.04em;
 }
 
 .best-value {
-  font-size: 1.05rem;
+  font-size: 0.95rem;
   font-weight: 700;
   color: var(--text);
 }
@@ -187,60 +197,80 @@ select {
 }
 
 .best-prob {
-  font-size: 1.1rem;
+  font-size: 0.98rem;
   font-weight: 700;
   color: var(--best-text);
 }
 
 .best-odds {
-  font-size: 0.78rem;
+  font-size: 0.72rem;
   color: var(--text-muted);
+}
+
+details.card-details {
+  border-top: 1px solid var(--border);
+  padding-top: 0.5rem;
+}
+
+details.card-details summary {
+  font-size: 0.78rem;
+  font-weight: 600;
+  color: var(--accent);
+  cursor: pointer;
+  list-style: none;
+  user-select: none;
+}
+
+details.card-details summary::-webkit-details-marker {
+  display: none;
+}
+
+details.card-details[open] summary {
+  margin-bottom: 0.6rem;
 }
 
 .prob-grid {
   display: grid;
   grid-template-columns: repeat(3, 1fr);
-  gap: 0.45rem;
+  gap: 0.4rem;
+  margin-bottom: 0.55rem;
 }
 
 .prob-item {
-  background: rgba(15, 23, 42, 0.55);
+  background: var(--bg);
   border: 1px solid var(--border);
-  border-radius: 8px;
-  padding: 0.45rem 0.5rem;
+  border-radius: 6px;
+  padding: 0.35rem 0.4rem;
   text-align: center;
 }
 
 .prob-item.top {
   border-color: var(--best-border);
-  background: rgba(16, 185, 129, 0.1);
-}
-
-.prob-item.low-odd-note {
-  border-color: rgba(245, 158, 11, 0.45);
+  background: var(--best-bg);
 }
 
 .prob-key {
-  font-size: 0.72rem;
+  font-size: 0.68rem;
   color: var(--text-muted);
 }
 
 .prob-pct {
-  font-size: 0.9rem;
+  font-size: 0.85rem;
   font-weight: 700;
+  color: var(--text);
 }
 
 .prob-fair {
-  font-size: 0.72rem;
+  font-size: 0.68rem;
   color: var(--text-muted);
 }
 
 .reason {
-  font-size: 0.82rem;
-  color: #cbd5e1;
-  background: rgba(15, 23, 42, 0.4);
-  padding: 0.65rem 0.75rem;
-  border-radius: 8px;
+  font-size: 0.78rem;
+  color: #334155;
+  background: var(--bg);
+  padding: 0.55rem 0.65rem;
+  border-radius: 6px;
   border-left: 3px solid var(--accent);
 }
 
@@ -248,6 +278,7 @@ select {
   text-align: center;
   padding: 2rem 1rem;
   color: var(--text-muted);
+  font-size: 0.9rem;
 }
 
 .hidden {
