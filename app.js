@@ -127,7 +127,6 @@ function normalizeMatch(match) {
     currentResultsMap.get(match.match_id) ||
     null;
 
-  // Skor bilgisini al (önce results/, yoksa maç objesinin kendi içinden)
   let scoreText = null;
   let hg = resMatch?.home_goals ?? match.home_goals;
   let ag = resMatch?.away_goals ?? match.away_goals;
@@ -141,7 +140,6 @@ function normalizeMatch(match) {
   let best = null;
   let sourceTag = null;
 
-  // 1) Öncelik: BSD market_probs (canlı/başlamamış piyasa)
   const mp = match.market_probs || {};
   Object.entries(mp).forEach(([k, v]) => {
     const mapped = BSD_MAP[k];
@@ -154,7 +152,6 @@ function normalizeMatch(match) {
   if (Object.keys(probs).length > 0) {
     sourceTag = "Piyasa";
   } else if (rMatch && rMatch.probs) {
-    // 2) Yedek: Kilitli model raporu (biten maçlarda bile tahmin sağda kalır)
     Object.entries(rMatch.probs).forEach(([k, v]) => {
       const num = Number(v);
       if (Number.isFinite(num) && num > 0) {
@@ -164,7 +161,6 @@ function normalizeMatch(match) {
     best = rMatch.best || null;
     sourceTag = "Kilitli Rapor";
   } else {
-    // 3) Varsa consensus_odds'tan üret
     const co = match.consensus_odds || {};
     Object.entries(co).forEach(([k, v]) => {
       const mapped = BSD_MAP[k];
@@ -192,7 +188,6 @@ function normalizeMatch(match) {
     });
   }
 
-  // Tahmin tuttu mu bilgisi (results/outcomes varsa)
   let outcome = null;
   if (best && resMatch?.outcomes && typeof resMatch.outcomes[best] === "boolean") {
     outcome = resMatch.outcomes[best];
@@ -205,6 +200,10 @@ function normalizeMatch(match) {
       : "Maç tamamlandı"
     : match.status === "halftime"
     ? "Devre arası"
+    : match.status === "1st_half"
+    ? "1. Yarı"
+    : match.status === "2nd_half"
+    ? "2. Yarı"
     : "Maç başlamadı";
   parts.push(st);
   if (match.lineup_status === "confirmed") parts.push("Kadrolar kesinleşti");
@@ -297,7 +296,15 @@ function createMatchRow(rawMatch, forceHighlight = false) {
     }
     badgeText = `${isHighlight ? "★ " : ""}${statusPrefix}${LABELS[bestKey] || bestKey}`;
   } else {
-    badgeText = match.isFinished ? "Bitti" : match.status === "halftime" ? "İY" : "Bekliyor";
+    badgeText = match.isFinished
+      ? "Bitti"
+      : match.status === "halftime"
+      ? "İY"
+      : match.status === "1st_half"
+      ? "1. Yarı"
+      : match.status === "2nd_half"
+      ? "2. Yarı"
+      : "Bekliyor";
   }
 
   const centerText = match.scoreText
