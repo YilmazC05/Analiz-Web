@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="tr">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Analiz – Futbol İstatistikleri</title>
+<meta name="description" content="Seçilen ligler için maç, kadro özeti, piyasa olasılığı ve kilitli model istatistikleri.">
+<link rel="stylesheet" href="style.css">
+<script src="app.js" defer></script>
+</head>
+<body>
+<header><div class="wrap head"><div class="brand"><span class="ball" aria-hidden="true">⚽</span><div><h1>Analiz</h1><p>Günlük futbol istatistikleri</p></div></div><button id="importButton" class="secondary" type="button">Rapor yükle</button><input type="file" hidden id="fileInput" accept="application/json,.json"></div></header>
+<main class="wrap">
+  <section class="controls" aria-label="Rapor filtreleri">
+    <div class="date-row"><div><label for="dateInput">Rapor tarihi</label><div class="date-control"><button type="button" id="prevDay" class="icon-btn" aria-label="Önceki gün">‹</button><input id="dateInput" type="date" aria-label="Rapor tarihi"><button type="button" id="nextDay" class="icon-btn" aria-label="Sonraki gün">›</button></div></div><button class="text-button" type="button" id="todayButton">Bugün</button></div>
+    <hr>
+    <div class="league-row"><h2>Ligler</h2></div>
+    <div id="leagueFilters" class="filters" role="group" aria-label="Lig sekmeleri"></div>
+  </section>
+  <section id="bsdSection" aria-live="polite" hidden>
+    <div class="result-heading"><h2>Güncel maç ve kadro özeti</h2><span id="bsdCount" class="muted"></span></div>
+    <div class="data-status" id="bsdStatus"></div>
+    <div id="bsdList" class="match-list"></div>
+  </section>
+  <div class="status" id="status" role="status"><span id="statusLabel">Rapor yükleniyor</span><span id="statusDetail"></span></div>
+  <section id="results" aria-live="polite">
+    <div class="result-heading"><h2>Kilitli iki model olasılığı</h2><span id="matchCount" class="muted"></span></div>
+    <div class="cards" id="cards"></div>
+  </section>
+  <section id="bulletin" aria-live="polite">
+    <div class="result-heading"><h2 id="bulletinTitle">Model bülteni</h2><span id="bulletinCount" class="muted"></span></div>
+    <div id="matchList" class="match-list"></div>
+  </section>
+  <section class="method" aria-label="Yöntem">
+    <strong>Olasılık nasıl hesaplanıyor?</strong>
+    <p>Geçmiş gollerden hesaplanan zaman ağırlıklı Dixon-Coles modeli. Sıralama MS, 2,5 Alt/Üst ve KG Var/Yok arasından yapılır. Genel görünüm iki farklı maçı öne çıkarır; bülten bütün maçları gösterir. Ek sonuçlar maç ayrıntısında yer alır. Rapor ilk oluşturulduğu anda kilitlenir. Ertesi gün doğrulanmış maç sonuçlarıyla karşılaştırılır; sonuçlar tahmin kaydını değiştirmez. Kadro ve güncel haberler bu modelde yoktur. BSD verileri ayrı gösterilir; model olasılıkları bu verilerle yeniden hesaplanmamıştır.</p>
+    <p>Olasılık, kârlılık anlamına gelmez. Sayfa bir bahis tavsiyesi değildir.</p>
+  </section>
+  <div id="notice" class="notice" role="status" hidden></div>
+</main>
+<footer class="wrap"><span>Kaynaklar: Analiz model kayıtları · BSD kaynaklı türetilmiş özet.</span><a href="https://github.com/YilmazC05/Analiz-Web" target="_blank" rel="noopener noreferrer">GitHub yayın deposu</a></footer>
+</body></html>
