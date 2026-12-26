@@ -92,6 +92,9 @@ let currentData = null;
 let currentReportMap = new Map();
 let currentResultsMap = new Map();
 let onlyHighlights = false;
+let oddsData = { matches: [] };
+let catalogDates = [];
+let formData = { teams: [] };
 
 function el(tag, className, text) {
   const node = document.createElement(tag);
@@ -142,6 +145,75 @@ function matchKey(league, home, away) {
   return `${String(league || "")}|${normTeam(home)}|${normTeam(away)}`;
 }
 
+function dayOf(iso) {
+  const d = new Date(iso);
+  return Number.isNaN(d.getTime()) ? "" : d.toLocaleDateString("en-CA", { timeZone: "Europe/Istanbul" });
+}
+
+function mapMarket(raw) {
+  const out = {};
+  Object.entries(raw && typeof raw === "object" ? raw : {}).forEach(([k, v]) => {
+    const mapped = BSD_MAP[k];
+    const num = Number(v);
+    if (mapped && Number.isFinite(num) && num > 0) out[mapped] = num;
+  });
+  return out;
+}
+
+function findOdds(match) {
+  const key = matchKey(match.league_code, match.home, match.away);
+  return (oddsData.matches || []).find(
+    (m) => dayOf(m.kickoff) === dayOf(match.kickoff) && matchKey(m.league_code, m.home, m.away) === key
+  ) || null;
+}
+
+function leader(probs) {
+  return CORE_KEYS.filter((k) => probs[k] !== undefined).sort((a, b) => probs[b] - probs[a])[0] || null;
+}
+
+// Oran (1/olasılık) düşüyorsa olasılık artıyor demektir
+function moveText(before, after) {
+  const a = formatFairOdd(before);
+  const b = formatFairOdd(after);
+  if (a === "-" || b === "-" || a === b) return null;
+  return `${a} → ${b} ${Number(b) < Number(a) ? "↓" : "↑"}`;
+}
+
+function findForm(league, team) {
+  return (formData.teams || []).find((t) => t.league_code === league && normTeam(t.team) === normTeam(team)) || null;
+}
+
+function avg(total, count) {
+  return count ? (total / count).toFixed(1) : "-";
+}
+
+function formLine(t, part, label) {
+  const s = t[part];
+  return `${label}: ${s.p} maç, ${s.w}G ${s.d}B ${s.l}M · attığı ${s.gf}, yediği ${s.ga}`;
+}
+
+// Seçeneği destekleyen (veya desteklemeyen) istatistikler. Modelin iç hesabının dökümü değildir.
+function whyText(key, home, away, h, a) {
+  if (!h || !a) return null;
+  const hs = h.home;
+  const as = a.away;
+  const rate = (s, f) => `${s[f]}/${s.p}`;
+  if (key === "O25" || key === "U25") {
+    return `2,5 Üst biten maç: ${home} iç sahada ${rate(hs, "over25")}, ${away} deplasmanda ${rate(as, "over25")}.`;
+  }
+  if (key === "KG_VAR" || key === "KG_YOK") {
+    return `Karşılıklı gol olan maç: ${home} iç sahada ${rate(hs, "btts")}, ${away} deplasmanda ${rate(as, "btts")}.`;
+  }
+  return `${home} iç sahada ${hs.w}G ${hs.d}B ${hs.l}M (maç başı ${avg(hs.gf, hs.p)} atıp ${avg(hs.ga, hs.p)} yiyor); ${away} deplasmanda ${as.w}G ${as.d}B ${as.l}M (${avg(as.gf, as.p)} atıp ${avg(as.ga, as.p)} yiyor).`;
+}
+
+function absentText(list) {
+  return (list || [])
+    .filter((p) => p && p.name)
+    .map((p) => (p.status ? `${p.name} (${p.status})` : p.name))
+    .join(", ");
+}
+
 function normalizeMatch(match) {
   const rMatch =
     (match.match_id && currentReportMap.get(match.match_id)) ||
@@ -175,31 +247,40 @@ function normalizeMatch(match) {
     outcome = resMatch.outcomes[modelBest];
   }
 
-  // 3) BSD piyasa verisi (ayrı tutulur, model yerine geçmez)
-  const marketProbs = {};
-  const mp = match.market_probs && typeof match.market_probs === "object" ? match.market_probs : {};
-  Object.entries(mp).forEach(([k, v]) => {
-    const mapped = BSD_MAP[k];
-    const num = Number(v);
-    if (mapped && Number.isFinite(num) && num > 0) marketProbs[mapped] = num;
-  });
+  // 3) Piyasa verisi (ayrı tutulur, model yerine geçmez).
+  // Takip kaydı yoksa yalnızca başlamamış maçın verisi gösterilir.
+  const odds = findOdds(match);
+  const marketProbs = mapMarket(odds ? odds.latest?.probs : match.status === "notstarted" ? match.market_probs : null);
+  const firstProbs = mapMarket(odds?.first?.probs);
+  let movement = null;
+  const top = leader(marketProbs);
+  if (top && leader(firstProbs)) {
+    const text = moveText(firstProbs[top], marketProbs[top]);
+    const changed = leader(firstProbs) !== top;
+    if (text || changed) {
+      movement = `Piyasa ${LABELS[top]}: ${text || formatFairOdd(marketProbs[top])}${changed ? " · lider değişti" : ""}`;
+    }
+  }
 
   const parts = [];
   parts.push(
     isFinished
       ? scoreText ? `Maç bitti (${scoreText})` : "Maç tamamlandı"
-      : LIVE[match.status]?.[1] || "Maç başlamadı"
+      : LIVE[match.status]?.[1] || (match.status === "started" ? "Maç saati geçti" : "Maç başlamadı")
   );
   if (match.lineup_status === "confirmed") parts.push("Kadrolar kesinleşti");
   else if (match.lineup_status === "predicted") parts.push("Tahmini kadro");
 
-  const ha = match.home_summary?.absent_count;
-  const aa = match.away_summary?.absent_count;
-  if (ha != null || aa != null) {
-    parts.push(`Eksik: ${match.home} (${ha ?? "-"}) · ${match.away} (${aa ?? "-"})`);
-  }
+  const current = formData.as_of && dayOf(match.kickoff) >= formData.as_of;
+  const homeForm = current ? findForm(match.league_code, match.home) : null;
+  const awayForm = current ? findForm(match.league_code, match.away) : null;
 
   return {
+    homeForm,
+    awayForm,
+    homeAbsent: absentText(match.home_absent),
+    awayAbsent: absentText(match.away_absent),
+    modelReason: rMatch?.reason || null,
     home: String(match.home || "-"),
     away: String(match.away || "-"),
     kickoff: match.kickoff,
@@ -209,7 +290,10 @@ function normalizeMatch(match) {
     modelProbs,
     modelBest,
     marketProbs,
-    reason: rMatch?.reason ? `${rMatch.reason} — ${parts.join(" · ")}` : parts.join(" · "),
+    firstProbs,
+    movement,
+    odds,
+    reason: parts.join(" · "),
     scoreText,
     isFinished,
     outcome,
@@ -217,7 +301,7 @@ function normalizeMatch(match) {
   };
 }
 
-function probGrid(probs, best) {
+function probGrid(probs, best, first = {}) {
   const grid = el("div", "prob-grid");
   CORE_KEYS.forEach((key) => {
     const p = probs[key];
@@ -225,7 +309,7 @@ function probGrid(probs, best) {
     const item = el("div", `prob-item${key === best ? " top selected" : ""}`);
     item.appendChild(el("div", "prob-key", LABELS[key] || key));
     item.appendChild(el("div", "prob-pct", formatPct(p)));
-    item.appendChild(el("div", "prob-fair", `Oran: ${formatFairOdd(p)}`));
+    item.appendChild(el("div", "prob-fair", moveText(first[key], p) || `Oran: ${formatFairOdd(p)}`));
     grid.appendChild(item);
   });
   return grid;
@@ -260,6 +344,12 @@ function createMatchRow(rawMatch) {
     row.appendChild(el("span", "mk-score", score));
     teamsBox.appendChild(row);
   });
+  if (match.movement) {
+    const line = el("span", "mk-move", match.movement);
+    line.style.fontSize = "12px";
+    line.style.opacity = "0.7";
+    teamsBox.appendChild(line);
+  }
   summary.appendChild(teamsBox);
 
   // Sağ: yalnızca kilitli model tahmini
@@ -295,12 +385,36 @@ function createMatchRow(rawMatch) {
     body.appendChild(el("div", "market-note", "Bu maç için kilitli model raporu bulunmuyor."));
   }
 
+  if (match.modelBest) {
+    const why = whyText(match.modelBest, match.home, match.away, match.homeForm, match.awayForm);
+    if (why || match.modelReason) {
+      const box = el("div", "reason");
+      box.appendChild(el("strong", "", `${LABELS[match.modelBest]} neden öne çıktı? `));
+      box.appendChild(document.createTextNode([match.modelReason, why].filter(Boolean).join(" ")));
+      body.appendChild(box);
+    }
+  }
+
+  [[match.home, match.homeForm, "home", "İç saha", match.homeAbsent],
+   [match.away, match.awayForm, "away", "Deplasman", match.awayAbsent]].forEach(([name, t, venue, label, absent]) => {
+    if (!t && !absent) return;
+    const box = el("div", "reason");
+    box.appendChild(el("strong", "", name));
+    if (t) {
+      box.appendChild(el("div", "", `Son 5 (eskiden yeniye): ${t.last5}`));
+      box.appendChild(el("div", "", formLine(t, "all", "Sezon")));
+      box.appendChild(el("div", "", formLine(t, venue, label)));
+    }
+    if (absent) box.appendChild(el("div", "", `Eksik / şüpheli: ${absent}`));
+    body.appendChild(box);
+  });
+
   if (Object.keys(match.marketProbs).length > 0) {
-    const warn = match.status !== "notstarted"
-      ? "BSD Piyasa Verisi (Bilgi amaçlı — maç başladıktan sonra güncellenmiş olabilir)"
+    const note = match.odds
+      ? `Piyasa (bilgi amaçlı, adil oran) · İlk görülen: ${formatDateTime(match.odds.first?.at)} · Son: ${formatDateTime(match.odds.latest?.at)}`
       : "BSD Piyasa Verisi (Bilgi amaçlı)";
-    body.appendChild(el("div", "market-note", warn));
-    body.appendChild(probGrid(match.marketProbs, null));
+    body.appendChild(el("div", "market-note", note));
+    body.appendChild(probGrid(match.marketProbs, null, match.firstProbs));
   }
 
   if (match.reason) {
@@ -352,6 +466,8 @@ async function loadDate(dateStr) {
   currentResultsMap = new Map();
 
   try {
+    oddsData = await loadOdds();
+    formData = await loadForm();
     const [bsdRes, repRes, resRes] = await Promise.allSettled([
       fetch(`./site_data/bsd/${dateStr}.json?v=${Date.now()}`),
       fetch(`./site_data/reports/${dateStr}.json?v=${Date.now()}`),
@@ -366,7 +482,11 @@ async function loadDate(dateStr) {
     } else if (repData) {
       currentData = repData;
     } else {
-      throw new Error("Ne BSD ne de rapor dosyası okunabildi.");
+      const upcoming = (oddsData.matches || [])
+        .filter((m) => dayOf(m.kickoff) === dateStr)
+        .map((m) => ({ ...m, status: new Date(m.kickoff) > new Date() ? "notstarted" : "started" }));
+      if (!upcoming.length) throw new Error("Bu tarih için veri yok.");
+      currentData = { date: dateStr, generated_at: oddsData.updated_at, matches: upcoming };
     }
 
     if (repData) {
@@ -413,12 +533,34 @@ async function loadDate(dateStr) {
   }
 }
 
+async function loadOdds() {
+  try {
+    const res = await fetch(`./site_data/odds/upcoming.json?v=${Date.now()}`);
+    return res.ok ? await res.json() : { matches: [] };
+  } catch (err) {
+    return { matches: [] };
+  }
+}
+
+async function loadForm() {
+  try {
+    const res = await fetch(`./site_data/form.json?v=${Date.now()}`);
+    return res.ok ? await res.json() : { teams: [] };
+  } catch (err) {
+    return { teams: [] };
+  }
+}
+
 async function init() {
   try {
     const res = await fetch(`./site_data/catalog.json?v=${Date.now()}`);
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
     const catalog = await res.json();
-    const dates = [...(catalog.dates || [])].sort().reverse();
+    catalogDates = catalog.dates || [];
+    oddsData = await loadOdds();
+    const today = dayOf(new Date().toISOString());
+    const future = (oddsData.matches || []).map((m) => dayOf(m.kickoff)).filter((d) => d >= today);
+    const dates = [...new Set([...catalogDates, ...future])].sort().reverse();
 
     dateSelect.textContent = "";
     dates.forEach((d) => {
@@ -427,7 +569,11 @@ async function init() {
       dateSelect.appendChild(opt);
     });
 
-    if (dates.length > 0) await loadDate(dates[0]);
+    if (dates.length > 0) {
+      const start = dates.includes(today) ? today : [...catalogDates].sort().pop() || dates[0];
+      dateSelect.value = start;
+      await loadDate(start);
+    }
     else statusMsg.textContent = "Katalogda tarih bulunamadı.";
   } catch (err) {
     console.error(err);
