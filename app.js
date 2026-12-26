@@ -32,27 +32,27 @@ const BSD_MAP = {
 };
 
 const LEAGUE_NAMES = {
-  T1: "Türkiye Süper Lig",
-  T2: "Türkiye TFF 1. Lig",
-  E0: "İngiltere Premier Lig",
-  E1: "İngiltere Championship",
-  E2: "İngiltere League One",
-  D1: "Almanya Bundesliga",
-  D2: "Almanya 2. Bundesliga",
-  I1: "İtalya Serie A",
-  I2: "İtalya Serie B",
-  SP1: "İspanya La Liga",
-  SP2: "İspanya La Liga 2",
-  F1: "Fransa Ligue 1",
-  F2: "Fransa Ligue 2",
-  N1: "Hollanda Eredivisie",
-  P1: "Portekiz Primeira Liga",
-  B1: "Belçika Pro League",
-  SC0: "İskoçya Premiership",
-  SC1: "İskoçya Championship",
-  G1: "Yunanistan Süper Lig",
-  A1: "Avusturya Bundesliga",
-  SW1: "İsviçre Süper Lig",
+  T1: "🇹🇷 Türkiye Süper Lig",
+  T2: "🇹🇷 Türkiye TFF 1. Lig",
+  E0: "🏴󠁧󠁢󠁥󠁮󠁧󠁿 İngiltere Premier Lig",
+  E1: "🏴󠁧󠁢󠁥󠁮󠁧󠁿 İngiltere Championship",
+  E2: "🏴󠁧󠁢󠁥󠁮󠁧󠁿 İngiltere League One",
+  D1: "🇩🇪 Almanya Bundesliga",
+  D2: "🇩🇪 Almanya 2. Bundesliga",
+  I1: "🇮🇹 İtalya Serie A",
+  I2: "🇮🇹 İtalya Serie B",
+  SP1: "🇪🇸 İspanya La Liga",
+  SP2: "🇪🇸 İspanya La Liga 2",
+  F1: "🇫🇷 Fransa Ligue 1",
+  F2: "🇫🇷 Fransa Ligue 2",
+  N1: "🇳🇱 Hollanda Eredivisie",
+  P1: "🇵🇹 Portekiz Primeira Liga",
+  B1: "🇧🇪 Belçika Pro League",
+  SC0: "🏴󠁧󠁢󠁳󠁣󠁴󠁿 İskoçya Premiership",
+  SC1: "🏴󠁧󠁢󠁳󠁣󠁴󠁿 İskoçya Championship",
+  G1: "🇬🇷 Yunanistan Süper Lig",
+  A1: "🇦🇹 Avusturya Bundesliga",
+  SW1: "🇨🇭 İsviçre Süper Lig",
 };
 
 const CORE_KEYS = ["MS1", "MSX", "MS2", "KG_VAR", "O25", "U25"];
@@ -122,7 +122,6 @@ function normalizeMatch(match) {
   const mp = match.market_probs || {};
   const co = match.consensus_odds || {};
 
-  // 1) Doğrudan BSD market_probs (olasılık olarak gelir: 0..1)
   Object.entries(mp).forEach(([k, v]) => {
     const mapped = BSD_MAP[k];
     const num = Number(v);
@@ -131,7 +130,6 @@ function normalizeMatch(match) {
     }
   });
 
-  // 2) Eğer market_probs boşsa consensus_odds'tan üret
   if (Object.keys(probs).length === 0) {
     Object.entries(co).forEach(([k, v]) => {
       const mapped = BSD_MAP[k];
@@ -157,11 +155,15 @@ function normalizeMatch(match) {
     }
   });
 
-  // Eksik ve kadro özetini maç özeti olarak oluştur
   let reason = match.reason || "";
   if (!reason) {
     const parts = [];
-    const st = match.status === "finished" ? "Maç tamamlandı" : match.status === "halftime" ? "Devre arası" : "Maç başlamadı";
+    const st =
+      match.status === "finished"
+        ? "Maç tamamlandı"
+        : match.status === "halftime"
+        ? "Devre arası"
+        : "Maç başlamadı";
     parts.push(st);
     if (match.lineup_status === "confirmed") parts.push("Kadrolar kesinleşti");
     else if (match.lineup_status === "predicted") parts.push("Tahmini kadro");
@@ -340,7 +342,7 @@ async function loadDate(dateStr) {
     currentData = await res.json();
 
     const leagues = [...new Set((currentData.matches || []).map((m) => m.league_code))].sort();
-    leagueSelect.innerHTML = `<option value="ALL">Tüm Ligler (${currentData.matches.length})</option>`;
+    leagueSelect.innerHTML = `<option value="ALL">Tüm Ligler (${leagues.length} lig)</option>`;
     leagues.forEach((lg) => {
       const opt = document.createElement("option");
       opt.value = lg;
