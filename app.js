@@ -15,7 +15,7 @@ const LABELS = {
   U35: "3.5 Alt",
 };
 
-const BSD_ODD_MAP = {
+const BSD_MAP = {
   home_win: "MS1",
   draw: "MSX",
   away_win: "MS2",
@@ -113,33 +113,36 @@ function buildTeamHtml(name, logoUrl) {
   return `<span class="team-item">${logoHtml}<span class="team-name">${name}</span></span>`;
 }
 
-// Hem model raporu (probs/best) hem ham BSD JSON (consensus_odds) icin tekil format
 function normalizeMatch(match) {
   if (match.probs && match.best) {
-    return {
-      ...match,
-      idKey: match.match_id || match.id,
-      probs: match.probs,
-      best: match.best,
-    };
+    return { ...match, idKey: match.match_id || match.id };
   }
 
   const probs = {};
-  const odds = match.consensus_odds || {};
-  Object.entries(odds).forEach(([k, v]) => {
-    const mapped = BSD_ODD_MAP[k];
+  const mp = match.market_probs || {};
+  const co = match.consensus_odds || {};
+
+  // 1) Doğrudan BSD market_probs (olasılık olarak gelir: 0..1)
+  Object.entries(mp).forEach(([k, v]) => {
+    const mapped = BSD_MAP[k];
     const num = Number(v);
-    if (mapped && Number.isFinite(num) && num > 1) {
-      probs[mapped] = 1 / num;
+    if (mapped && Number.isFinite(num) && num > 0) {
+      probs[mapped] = num;
     }
   });
 
-  // 1X2 olasılıklarını normalize et
-  const sum1x2 = (probs.MS1 || 0) + (probs.MSX || 0) + (probs.MS2 || 0);
-  if (sum1x2 > 0) {
-    if (probs.MS1) probs.MS1 /= sum1x2;
-    if (probs.MSX) probs.MSX /= sum1x2;
-    if (probs.MS2) probs.MS2 /= sum1x2;
+  // 2) Eğer market_probs boşsa consensus_odds'tan üret
+  if (Object.keys(probs).length === 0) {
+    Object.entries(co).forEach(([k, v]) => {
+      const mapped = BSD_MAP[k];
+      const num = Number(v);
+      if (mapped && Number.isFinite(num) && num > 1) {
+        probs[mapped] = 1 / num;
+      }
+    });
+  }
+
+  if (probs.MS1 !== undefined || probs.MSX !== undefined || probs.MS2 !== undefined) {
     probs["1X"] = (probs.MS1 || 0) + (probs.MSX || 0);
     probs["12"] = (probs.MS1 || 0) + (probs.MS2 || 0);
     probs["X2"] = (probs.MSX || 0) + (probs.MS2 || 0);
@@ -154,13 +157,21 @@ function normalizeMatch(match) {
     }
   });
 
+  // Eksik ve kadro özetini maç özeti olarak oluştur
   let reason = match.reason || "";
-  if (!reason && match.stats) {
-    const hx = match.stats.home_xg?.value;
-    const ax = match.stats.away_xg?.value;
-    if (hx != null && ax != null) {
-      reason = `Maç xG: ${Number(hx).toFixed(2)} – ${Number(ax).toFixed(2)} (Şut: ${match.stats.shots ?? "-"})`;
+  if (!reason) {
+    const parts = [];
+    const st = match.status === "finished" ? "Maç tamamlandı" : match.status === "halftime" ? "Devre arası" : "Maç başlamadı";
+    parts.push(st);
+    if (match.lineup_status === "confirmed") parts.push("Kadrolar kesinleşti");
+    else if (match.lineup_status === "predicted") parts.push("Tahmini kadro");
+
+    const ha = match.home_summary?.absent_count;
+    const aa = match.away_summary?.absent_count;
+    if (ha != null || aa != null) {
+      parts.push(`Eksik: ${match.home} (${ha ?? "-"}) · ${match.away} (${aa ?? "-"})`);
     }
+    reason = parts.join(" · ");
   }
 
   return {
@@ -172,57 +183,43 @@ function normalizeMatch(match) {
   };
 }
 
-function extractXG(reason) {
-  if (!reason) return null;
-  const m = reason.match(/(\d+(?:\.\d+)?)\s*[–-]\s*(\d+(?:\.\d+)?)/);
-  if (!m) return null;
-  return {
-    home: parseFloat(m[1]),
-    away: parseFloat(m[2]),
-    total: parseFloat(m[1]) + parseFloat(m[2]),
-  };
-}
-
 function getSpecificNote(match, key) {
-  if (!key) return "Bu maç için henüz oran veya olasılık verisi bulunmuyor.";
+  if (!key) {
+    return match.status === "finished"
+      ? "Maç tamamlandığı için piyasa olasılıkları kapanmış."
+      : "Bu maç için henüz piyasa olasılığı bulunmuyor.";
+  }
   const p = match.probs || {};
   const val = p[key];
   const label = LABELS[key] || key;
-  const xg = extractXG(match.reason);
   const pct = val !== undefined ? formatPct(val) : "-";
   const odd = formatFairOdd(val);
 
   if (key === "MS1") {
     const dc = p["1X"] !== undefined ? formatPct(p["1X"]) : "-";
-    const xgText = xg ? ` (${match.home} gol beklentisi: ${xg.home.toFixed(2)})` : "";
-    return `<strong>${label}:</strong> ${pct} (Adil oran ${odd}). Kaybetmeme (1X) olasılığı ${dc}${xgText}.`;
+    return `<strong>${label}:</strong> ${pct} (Adil oran ${odd}). Kaybetmeme (1X) olasılığı ${dc}.`;
   }
   if (key === "MSX") {
     const noDraw = p["12"] !== undefined ? formatPct(p["12"]) : "-";
-    const xgText = xg ? ` Gol beklentisi farkı: ${Math.abs(xg.home - xg.away).toFixed(2)}.` : "";
-    return `<strong>${label}:</strong> ${pct} (Adil oran ${odd}). Beraberlik dışı (12) ihtimali ${noDraw}.${xgText}`;
+    return `<strong>${label}:</strong> ${pct} (Adil oran ${odd}). Beraberlik dışı (12) ihtimali ${noDraw}.`;
   }
   if (key === "MS2") {
     const dc = p["X2"] !== undefined ? formatPct(p["X2"]) : "-";
-    const xgText = xg ? ` (${match.away} gol beklentisi: ${xg.away.toFixed(2)})` : "";
-    return `<strong>${label}:</strong> ${pct} (Adil oran ${odd}). Kaybetmeme (X2) olasılığı ${dc}${xgText}.`;
+    return `<strong>${label}:</strong> ${pct} (Adil oran ${odd}). Kaybetmeme (X2) olasılığı ${dc}.`;
   }
   if (key === "KG_VAR") {
     const yok = p["KG_YOK"] !== undefined ? formatPct(p["KG_YOK"]) : "-";
-    const minXg = xg ? ` Düşük tarafın gol beklentisi: ${Math.min(xg.home, xg.away).toFixed(2)}.` : "";
-    return `<strong>${label}:</strong> ${pct} (Adil oran ${odd}). KG Yok olasılığı ${yok}.${minXg}`;
+    return `<strong>${label}:</strong> ${pct} (Adil oran ${odd}). KG Yok olasılığı ${yok}.`;
   }
   if (key === "O25") {
     const o15 = p["O15"] !== undefined ? formatPct(p["O15"]) : "-";
     const o35 = p["O35"] !== undefined ? formatPct(p["O35"]) : "-";
-    const tot = xg ? ` Toplam gol beklentisi: ${xg.total.toFixed(2)}.` : "";
-    return `<strong>${label}:</strong> ${pct} (Adil oran ${odd}). 1.5 Üst: ${o15} · 3.5 Üst: ${o35}.${tot}`;
+    return `<strong>${label}:</strong> ${pct} (Adil oran ${odd}). 1.5 Üst: ${o15} · 3.5 Üst: ${o35}.`;
   }
   if (key === "U25") {
     const u15 = p["U15"] !== undefined ? formatPct(p["U15"]) : "-";
     const u35 = p["U35"] !== undefined ? formatPct(p["U35"]) : "-";
-    const tot = xg ? ` Toplam gol beklentisi: ${xg.total.toFixed(2)}.` : "";
-    return `<strong>${label}:</strong> ${pct} (Adil oran ${odd}). 1.5 Alt: ${u15} · 3.5 Alt: ${u35}.${tot}`;
+    return `<strong>${label}:</strong> ${pct} (Adil oran ${odd}). 1.5 Alt: ${u15} · 3.5 Alt: ${u35}.`;
   }
   return `<strong>${label}:</strong> ${pct} (Adil oran ${odd}).`;
 }
@@ -231,7 +228,13 @@ function createMatchRow(rawMatch, isHighlight = false) {
   const match = normalizeMatch(rawMatch);
   const bestKey = match.best;
   const bestProb = bestKey ? (match.probs?.[bestKey] ?? 0) : 0;
-  const bestLabel = bestKey ? (LABELS[bestKey] || bestKey) : "Veri yok";
+  const badgeText = bestKey
+    ? `${isHighlight ? "★ " : ""}${LABELS[bestKey] || bestKey}`
+    : match.status === "finished"
+    ? "Bitti"
+    : match.status === "halftime"
+    ? "İY"
+    : "Bekliyor";
 
   const details = document.createElement("details");
   details.className = `match-row${isHighlight ? " is-highlight" : ""}`;
@@ -258,7 +261,7 @@ function createMatchRow(rawMatch, isHighlight = false) {
         ${buildTeamHtml(match.away, match.away_logo)}
       </span>
       <span class="row-pick">
-        <span class="row-pick-label">${isHighlight && bestKey ? "★ " : ""}${bestLabel}</span>
+        <span class="row-pick-label">${badgeText}</span>
         ${bestKey ? `<span>${formatPct(bestProb)}</span>` : ""}
       </span>
       <span class="row-caret">▾</span>
