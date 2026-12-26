@@ -24,27 +24,36 @@ const BSD_MAP = {
 };
 
 const LEAGUE_NAMES = {
-  T1: "Türkiye Süper Lig",
-  T2: "Türkiye TFF 1. Lig",
-  E0: "İngiltere Premier Lig",
-  E1: "İngiltere Championship",
-  E2: "İngiltere League One",
-  D1: "Almanya Bundesliga",
-  D2: "Almanya 2. Bundesliga",
-  I1: "İtalya Serie A",
-  I2: "İtalya Serie B",
-  SP1: "İspanya La Liga",
-  SP2: "İspanya La Liga 2",
-  F1: "Fransa Ligue 1",
-  F2: "Fransa Ligue 2",
-  N1: "Hollanda Eredivisie",
-  P1: "Portekiz Primeira Liga",
-  B1: "Belçika Pro League",
-  SC0: "İskoçya Premiership",
-  SC1: "İskoçya Championship",
-  G1: "Yunanistan Süper Lig",
-  A1: "Avusturya Bundesliga",
-  SW1: "İsviçre Süper Lig",
+  T1: "🇹🇷 Türkiye Süper Lig",
+  T2: "🇹🇷 Türkiye TFF 1. Lig",
+  E0: "🇬🇧 İngiltere Premier Lig",
+  E1: "🇬🇧 İngiltere Championship",
+  E2: "🇬🇧 İngiltere League One",
+  D1: "🇩🇪 Almanya Bundesliga",
+  D2: "🇩🇪 Almanya 2. Bundesliga",
+  I1: "🇮🇹 İtalya Serie A",
+  I2: "🇮🇹 İtalya Serie B",
+  SP1: "🇪🇸 İspanya La Liga",
+  SP2: "🇪🇸 İspanya La Liga 2",
+  F1: "🇫🇷 Fransa Ligue 1",
+  F2: "🇫🇷 Fransa Ligue 2",
+  N1: "🇳🇱 Hollanda Eredivisie",
+  P1: "🇵🇹 Portekiz Primeira Liga",
+  B1: "🇧🇪 Belçika Pro League",
+  SC0: "🇬🇧 İskoçya Premiership",
+  SC1: "🇬🇧 İskoçya Championship",
+  G1: "🇬🇷 Yunanistan Süper Lig",
+  A1: "🇦🇹 Avusturya Bundesliga",
+  SW1: "🇨🇭 İsviçre Süper Lig",
+};
+
+const ABSENT_STATUS_TR = {
+  injured: "sakat",
+  suspended: "cezalı",
+  doubtful: "şüpheli",
+  questionable: "şüpheli",
+  missing: "eksik",
+  unavailable: "yok",
 };
 
 // Farklı kaynaklardaki takım adlarını ortak anahtara çeviren tablo
@@ -210,7 +219,11 @@ function whyText(key, home, away, h, a) {
 function absentText(list) {
   return (list || [])
     .filter((p) => p && p.name)
-    .map((p) => (p.status ? `${p.name} (${p.status})` : p.name))
+    .map((p) => {
+      if (!p.status) return p.name;
+      const key = String(p.status).toLowerCase().trim();
+      return `${p.name} (${ABSENT_STATUS_TR[key] || p.status})`;
+    })
     .join(", ");
 }
 
