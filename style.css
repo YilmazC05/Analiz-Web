@@ -9,7 +9,7 @@
   --best-bg: #ecfdf5;
   --best-border: #a7f3d0;
   --best-text: #059669;
-  --radius: 12px;
+  --radius: 10px;
 }
 
 * {
@@ -22,14 +22,14 @@ body {
   font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
   background-color: var(--bg);
   color: var(--text);
-  line-height: 1.5;
+  line-height: 1.4;
   padding-bottom: 3rem;
 }
 
 .container {
-  max-width: 1080px;
+  max-width: 960px;
   margin: 0 auto;
-  padding: 0 1rem;
+  padding: 0 0.75rem;
 }
 
 .top-bar {
@@ -37,7 +37,7 @@ body {
   border-bottom: 1px solid var(--border);
   position: sticky;
   top: 0;
-  z-index: 10;
+  z-index: 20;
 }
 
 .header-inner {
@@ -45,203 +45,244 @@ body {
   flex-wrap: wrap;
   justify-content: space-between;
   align-items: center;
-  gap: 0.75rem;
-  padding: 0.85rem 0;
+  gap: 0.65rem;
+  padding: 0.75rem 0;
 }
 
 h1 {
-  font-size: 1.25rem;
+  font-size: 1.15rem;
   font-weight: 700;
   color: var(--text);
   letter-spacing: -0.02em;
 }
 
 .subtitle {
-  font-size: 0.8rem;
+  font-size: 0.75rem;
   color: var(--text-muted);
 }
 
 .controls {
   display: flex;
-  gap: 0.5rem;
+  flex-wrap: wrap;
+  gap: 0.4rem;
 }
 
-select {
+select,
+.toggle-btn {
   background: var(--bg);
   color: var(--text);
   border: 1px solid var(--border);
   border-radius: 8px;
-  padding: 0.4rem 0.65rem;
-  font-size: 0.85rem;
-  font-weight: 500;
+  padding: 0.35rem 0.6rem;
+  font-size: 0.8rem;
+  font-weight: 600;
   outline: none;
+  cursor: pointer;
+}
+
+.toggle-btn.active {
+  background: var(--best-bg);
+  color: var(--best-text);
+  border-color: var(--best-border);
 }
 
 .meta-bar {
   display: flex;
   flex-wrap: wrap;
-  gap: 0.5rem;
-  margin: 1rem 0;
-  font-size: 0.78rem;
+  gap: 0.45rem;
+  margin: 0.8rem 0;
+  font-size: 0.74rem;
   color: var(--text-muted);
 }
 
 .meta-chip {
   background: var(--surface);
   border: 1px solid var(--border);
-  padding: 0.3rem 0.65rem;
+  padding: 0.22rem 0.55rem;
   border-radius: 999px;
 }
 
-.section-title {
-  font-size: 0.95rem;
-  font-weight: 700;
-  margin: 1.25rem 0 0.6rem;
-  color: var(--text);
-}
-
 .league-group {
-  margin-bottom: 1.25rem;
+  margin-bottom: 1rem;
 }
 
 .league-group-title {
-  font-size: 0.85rem;
+  font-size: 0.8rem;
   font-weight: 700;
   color: var(--accent);
   background: var(--accent-soft);
   border: 1px solid #bfdbfe;
   display: inline-flex;
   align-items: center;
-  gap: 0.4rem;
-  padding: 0.3rem 0.7rem;
-  border-radius: 8px;
-  margin-bottom: 0.6rem;
+  padding: 0.22rem 0.6rem;
+  border-radius: 7px;
+  margin-bottom: 0.4rem;
 }
 
-.cards-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(310px, 1fr));
-  gap: 0.75rem;
+.rows-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
 }
 
-.card {
+details.match-row {
   background: var(--surface);
   border: 1px solid var(--border);
   border-radius: var(--radius);
-  padding: 0.85rem 0.95rem;
-  display: flex;
-  flex-direction: column;
-  gap: 0.65rem;
-  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04);
+  overflow: hidden;
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.03);
 }
 
-.card.is-highlight {
+details.match-row.is-highlight {
   border-color: var(--best-border);
-  box-shadow: 0 2px 6px rgba(5, 150, 105, 0.08);
 }
 
-.card-head {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  font-size: 0.75rem;
-  color: var(--text-muted);
-}
-
-.time-badge {
-  font-weight: 600;
-  color: var(--text);
-}
-
-.teams {
-  font-size: 0.98rem;
-  font-weight: 700;
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  gap: 0.4rem;
-}
-
-.vs {
-  color: var(--text-muted);
-  font-size: 0.75rem;
-  font-weight: 500;
-}
-
-.best-box {
-  background: var(--best-bg);
-  border: 1px solid var(--best-border);
-  border-radius: 8px;
-  padding: 0.5rem 0.7rem;
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-}
-
-.best-label {
-  font-size: 0.68rem;
-  color: var(--best-text);
-  font-weight: 700;
-  text-transform: uppercase;
-  letter-spacing: 0.04em;
-}
-
-.best-value {
-  font-size: 0.95rem;
-  font-weight: 700;
-  color: var(--text);
-}
-
-.best-metrics {
-  text-align: right;
-}
-
-.best-prob {
-  font-size: 0.98rem;
-  font-weight: 700;
-  color: var(--best-text);
-}
-
-.best-odds {
-  font-size: 0.72rem;
-  color: var(--text-muted);
-}
-
-details.card-details {
-  border-top: 1px solid var(--border);
-  padding-top: 0.5rem;
-}
-
-details.card-details summary {
-  font-size: 0.78rem;
-  font-weight: 600;
-  color: var(--accent);
-  cursor: pointer;
+details.match-row summary {
   list-style: none;
+  cursor: pointer;
   user-select: none;
+  padding: 0.5rem 0.7rem;
+  display: grid;
+  grid-template-columns: 44px 1fr auto 16px;
+  align-items: center;
+  gap: 0.55rem;
 }
 
-details.card-details summary::-webkit-details-marker {
+details.match-row summary::-webkit-details-marker {
   display: none;
 }
 
-details.card-details[open] summary {
-  margin-bottom: 0.6rem;
+details.match-row summary:hover {
+  background: #f8fafc;
+}
+
+.row-time {
+  font-size: 0.76rem;
+  font-weight: 600;
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.row-teams {
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+  min-width: 0;
+  font-size: 0.86rem;
+  font-weight: 600;
+  color: var(--text);
+}
+
+.team-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  min-width: 0;
+}
+
+.team-name {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.team-logo {
+  width: 20px;
+  height: 20px;
+  object-fit: contain;
+  flex-shrink: 0;
+}
+
+.team-fallback {
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-size: 0.62rem;
+  font-weight: 700;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  border: 1px solid #bfdbfe;
+}
+
+.row-vs {
+  color: var(--text-muted);
+  font-size: 0.72rem;
+  font-weight: 500;
+  flex-shrink: 0;
+}
+
+.row-pick {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  background: var(--best-bg);
+  border: 1px solid var(--best-border);
+  color: var(--best-text);
+  padding: 0.2rem 0.45rem;
+  border-radius: 6px;
+  font-size: 0.74rem;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.row-pick-label {
+  color: var(--text);
+}
+
+.row-caret {
+  font-size: 0.72rem;
+  color: var(--text-muted);
+  transition: transform 0.15s ease;
+  text-align: center;
+}
+
+details.match-row[open] .row-caret {
+  transform: rotate(180deg);
+}
+
+.row-body {
+  border-top: 1px solid var(--border);
+  padding: 0.65rem 0.75rem;
+  background: #fafcff;
 }
 
 .prob-grid {
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
-  gap: 0.4rem;
-  margin-bottom: 0.55rem;
+  grid-template-columns: repeat(6, 1fr);
+  gap: 0.35rem;
+  margin-bottom: 0.5rem;
+}
+
+@media (max-width: 600px) {
+  .prob-grid {
+    grid-template-columns: repeat(3, 1fr);
+  }
+  details.match-row summary {
+    grid-template-columns: 38px 1fr auto 14px;
+    gap: 0.4rem;
+    padding: 0.45rem 0.55rem;
+  }
+  .row-teams {
+    font-size: 0.78rem;
+  }
 }
 
 .prob-item {
-  background: var(--bg);
+  background: var(--surface);
   border: 1px solid var(--border);
   border-radius: 6px;
-  padding: 0.35rem 0.4rem;
+  padding: 0.32rem 0.35rem;
   text-align: center;
+  cursor: pointer;
+  transition: border-color 0.15s ease, background-color 0.15s ease;
+}
+
+.prob-item:hover {
+  border-color: var(--accent);
 }
 
 .prob-item.top {
@@ -249,27 +290,48 @@ details.card-details[open] summary {
   background: var(--best-bg);
 }
 
+.prob-item.selected {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  box-shadow: 0 0 0 1px var(--accent);
+}
+
 .prob-key {
-  font-size: 0.68rem;
+  font-size: 0.66rem;
   color: var(--text-muted);
 }
 
 .prob-pct {
-  font-size: 0.85rem;
+  font-size: 0.82rem;
   font-weight: 700;
   color: var(--text);
 }
 
 .prob-fair {
-  font-size: 0.68rem;
+  font-size: 0.66rem;
   color: var(--text-muted);
 }
 
+.market-note {
+  font-size: 0.76rem;
+  color: #1e3a8a;
+  background: var(--accent-soft);
+  border: 1px solid #bfdbfe;
+  padding: 0.45rem 0.6rem;
+  border-radius: 6px;
+  margin-bottom: 0.4rem;
+  line-height: 1.4;
+}
+
+.market-note strong {
+  color: var(--accent);
+}
+
 .reason {
-  font-size: 0.78rem;
+  font-size: 0.75rem;
   color: #334155;
   background: var(--bg);
-  padding: 0.55rem 0.65rem;
+  padding: 0.45rem 0.6rem;
   border-radius: 6px;
   border-left: 3px solid var(--accent);
 }
@@ -279,8 +341,4 @@ details.card-details[open] summary {
   padding: 2rem 1rem;
   color: var(--text-muted);
   font-size: 0.9rem;
-}
-
-.hidden {
-  display: none;
 }
