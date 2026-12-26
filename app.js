@@ -103,6 +103,7 @@ let onlyHighlights = false;
 let oddsData = { matches: [] };
 let catalogDates = [];
 let formData = { teams: [] };
+let reportMap = new Map();
 
 function el(tag, className, text) {
   const node = document.createElement(tag);
@@ -173,6 +174,13 @@ function findOdds(match) {
   return (oddsData.matches || []).find(
     (m) => dayOf(m.kickoff) === dayOf(match.kickoff) && matchKey(m.league_code, m.home, m.away) === key
   ) || null;
+}
+
+function findReport(match) {
+  const exact = `${dayOf(match.kickoff)}|${matchKey(match.league_code, match.home, match.away)}`;
+  if (reportMap.has(exact)) return reportMap.get(exact);
+  const fallback = `${dayOf(match.kickoff)}||${normTeam(match.home)}|${normTeam(match.away)}`;
+  return reportMap.get(fallback) || null;
 }
 
 function leader(probs) {
@@ -254,20 +262,29 @@ function normalizeMatch(match) {
   const scoreText = hg !== undefined && hg !== null && ag !== undefined && ag !== null ? `${hg}-${ag}` : null;
   const isFinished = match.status === "finished";
 
-  // 21 ligin tamamı için tek kaynak: BSD piyasa (adil olasılık) verisi
+  // Öncelik: BSD piyasa (adil olasılık); oran düşerse bitmiş maçlarda rapor yedeği
   const odds = findOdds(match);
   const marketProbs = mapMarket(odds ? odds.latest?.probs : match.market_probs);
   const firstProbs = mapMarket(odds?.first?.probs);
-  const best = leader(marketProbs);
-  const isHighlight = Boolean(best && marketProbs[best] >= HIGHLIGHT_THRESHOLD);
+  const marketBest = leader(marketProbs);
+
+  const report = findReport(match);
+  const reportPick = report?.pick || report?.best_pick || null;
+  const reportProbs = report?.probs && typeof report.probs === "object" ? report.probs : {};
+  const reportProb = typeof reportProbs[reportPick] === "number" ? reportProbs[reportPick] : null;
+
+  const isMarketSource = Boolean(marketBest);
+  const best = marketBest || reportPick || null;
+  const bestProb = isMarketSource ? marketProbs[marketBest] : reportProb;
+  const isHighlight = Boolean(bestProb !== null && bestProb !== undefined && bestProb >= HIGHLIGHT_THRESHOLD);
 
   // Oran hareketi satırı
   let movement = null;
-  if (best && leader(firstProbs)) {
-    const text = moveText(firstProbs[best], marketProbs[best]);
-    const changed = leader(firstProbs) !== best;
+  if (marketBest && leader(firstProbs)) {
+    const text = moveText(firstProbs[marketBest], marketProbs[marketBest]);
+    const changed = leader(firstProbs) !== marketBest;
     if (text || changed) {
-      movement = `Piyasa ${LABELS[best]}: ${text || formatFairOdd(marketProbs[best])}${changed ? " · lider değişti" : ""}`;
+      movement = `Piyasa ${LABELS[marketBest]}: ${text || formatFairOdd(marketProbs[marketBest])}${changed ? " · lider değişti" : ""}`;
     }
   }
 
@@ -283,6 +300,7 @@ function normalizeMatch(match) {
       ? scoreText ? `Maç bitti (${scoreText})` : "Maç tamamlandı"
       : LIVE[match.status]?.[1] || (match.status === "started" ? "Maç saati geçti" : "Maç başlamadı")
   );
+  if (!isMarketSource && reportPick) parts.push("Rapor yedeği");
   if (match.lineup_status === "confirmed") parts.push("Kadrolar kesinleşti");
   else if (match.lineup_status === "predicted") parts.push("Tahmini kadro");
 
@@ -302,7 +320,9 @@ function normalizeMatch(match) {
     league_code: match.league_code,
     marketProbs,
     firstProbs,
+    isMarketSource,
     best,
+    bestProb,
     movement,
     odds,
     reason: parts.join(" · "),
@@ -364,7 +384,7 @@ function createMatchRow(rawMatch) {
   }
   summary.appendChild(teamsBox);
 
-  // Sağ: BSD piyasa lideri + anlık kırmızı/yeşil
+  // Sağ: BSD piyasa lideri (veya yedek rapor) + anlık kırmızı/yeşil
   const pickBox = el("span", "row-pick mk-pick");
   if (match.best) {
     let prefix = "";
@@ -379,7 +399,9 @@ function createMatchRow(rawMatch) {
     }
     const labelText = `${match.isHighlight ? "★ " : ""}${prefix}${LABELS[match.best] || match.best}`;
     pickBox.appendChild(el("span", "row-pick-label", labelText));
-    pickBox.appendChild(el("span", "", formatPct(match.marketProbs[match.best])));
+    if (typeof match.bestProb === "number") {
+      pickBox.appendChild(el("span", "", formatPct(match.bestProb)));
+    }
   } else {
     paint(pickBox, "#f1f5f9", "#64748b", "#e2e8f0");
     pickBox.appendChild(el("span", "row-pick-label", "Oran Yok"));
@@ -396,6 +418,8 @@ function createMatchRow(rawMatch) {
       : "BSD Piyasa Verisi (Adil oran)";
     body.appendChild(el("div", "market-note", note));
     body.appendChild(probGrid(match.marketProbs, match.best, match.firstProbs));
+  } else if (match.best) {
+    body.appendChild(el("div", "market-note", "BSD oranı düşmüş; sonuç kontrolü yedek rapor seçimine göre yapıldı."));
   } else {
     body.appendChild(el("div", "market-note", "Bu maç için henüz BSD oran verisi bulunmuyor."));
   }
@@ -473,6 +497,7 @@ async function loadDate(dateStr) {
   try {
     oddsData = await loadOdds();
     formData = await loadForm();
+    reportMap = await loadReportMap(dateStr);
     const bsdRes = await fetch(`./site_data/bsd/${dateStr}.json?v=${Date.now()}`);
 
     if (bsdRes.ok) {
@@ -513,6 +538,28 @@ async function loadDate(dateStr) {
     console.error(err);
     statusMsg.textContent = `Veri yüklenemedi: ${dateStr}.json (${err.message})`;
   }
+}
+
+async function loadReportMap(dateStr) {
+  const map = new Map();
+  try {
+    const res = await fetch(`./site_data/reports/${dateStr}.json?v=${Date.now()}`);
+    if (!res.ok) return map;
+    const data = await res.json();
+    const list = Array.isArray(data) ? data : data.matches || data.reports || [];
+    list.forEach((item) => {
+      const home = item.home || item.home_team || "";
+      const away = item.away || item.away_team || "";
+      const league = item.league_code || item.league || "";
+      const d = item.date || dayOf(item.kickoff) || dateStr;
+      if (!home || !away) return;
+      map.set(`${d}|${matchKey(league, home, away)}`, item);
+      map.set(`${d}||${normTeam(home)}|${normTeam(away)}`, item);
+    });
+  } catch (err) {
+    // Rapor dosyası yoksa sessizce geç
+  }
+  return map;
 }
 
 async function loadOdds() {
