@@ -111,10 +111,6 @@ function matchKey(league, home, away) {
   return `${league || ""}|${normTeam(home)}|${normTeam(away)}`;
 }
 
-function buildTeamHtml(name) {
-  return `<span class="team-item"><span class="team-name">${name}</span></span>`;
-}
-
 function normalizeMatch(match) {
   const mKey = matchKey(match.league_code, match.home, match.away);
   const rMatch =
@@ -292,12 +288,12 @@ function createMatchRow(rawMatch, forceHighlight = false) {
       statusPrefix = "✗ ";
       badgeStyle = ' style="background:#fee2e2;color:#991b1b;border-color:#fecaca;"';
     } else if (match.isFinished) {
-      statusPrefix = "Bitti · ";
+      statusPrefix = "";
     }
     badgeText = `${isHighlight ? "★ " : ""}${statusPrefix}${LABELS[bestKey] || bestKey}`;
   } else {
     badgeText = match.isFinished
-      ? "Bitti"
+      ? "MS"
       : match.status === "halftime"
       ? "İY"
       : match.status === "1st_half"
@@ -307,9 +303,24 @@ function createMatchRow(rawMatch, forceHighlight = false) {
       : "Bekliyor";
   }
 
-  const centerText = match.scoreText
-    ? `<span class="row-vs" style="font-weight:700;color:#0f172a;padding:0 4px;">${match.scoreText}</span>`
-    : `<span class="row-vs">-</span>`;
+  let statusText = formatTime(match.kickoff);
+  let statusClass = "";
+  if (match.isFinished) {
+    statusText = "MS";
+    statusClass = "is-finished";
+  } else if (match.status === "halftime") {
+    statusText = "İY";
+    statusClass = "is-live";
+  } else if (match.status === "1st_half") {
+    statusText = "1Y";
+    statusClass = "is-live";
+  } else if (match.status === "2nd_half") {
+    statusText = "2Y";
+    statusClass = "is-live";
+  }
+
+  const hg = match.scoreText ? match.scoreText.split("-")[0] : "";
+  const ag = match.scoreText ? match.scoreText.split("-")[1] : "";
 
   const details = document.createElement("details");
   details.className = `match-row${isHighlight ? " is-highlight" : ""}`;
@@ -328,14 +339,22 @@ function createMatchRow(rawMatch, forceHighlight = false) {
   }).join("");
 
   details.innerHTML = `
-    <summary>
-      <span class="row-time">${formatTime(match.kickoff)}</span>
-      <span class="row-teams">
-        ${buildTeamHtml(match.home)}
-        ${centerText}
-        ${buildTeamHtml(match.away)}
+    <summary class="mk-summary">
+      <span class="mk-time ${statusClass}">
+        <span>${formatTime(match.kickoff)}</span>
+        ${match.isFinished || match.status === "halftime" || match.status === "1st_half" || match.status === "2nd_half" ? `<span class="mk-status">${statusText}</span>` : ""}
       </span>
-      <span class="row-pick"${badgeStyle}>
+      <span class="mk-teams">
+        <span class="mk-team-row">
+          <span class="mk-team-name">${match.home}</span>
+          <span class="mk-score">${hg}</span>
+        </span>
+        <span class="mk-team-row">
+          <span class="mk-team-name">${match.away}</span>
+          <span class="mk-score">${ag}</span>
+        </span>
+      </span>
+      <span class="row-pick mk-pick"${badgeStyle}>
         <span class="row-pick-label">${badgeText}</span>
         ${bestKey ? `<span>${formatPct(bestProb)}</span>` : ""}
       </span>
