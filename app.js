@@ -89,6 +89,7 @@ const TEAM_ALIASES = {
 
 const CORE_KEYS = ["MS1", "MSX", "MS2", "KG_VAR", "O25", "U25"];
 const LIVE = { halftime: ["İY", "Devre arası"], "1st_half": ["1Y", "1. Yarı"], "2nd_half": ["2Y", "2. Yarı"] };
+const HIGHLIGHT_THRESHOLD = 0.65;
 
 const dateSelect = document.getElementById("dateSelect");
 const leagueSelect = document.getElementById("leagueSelect");
@@ -98,8 +99,6 @@ const matchList = document.getElementById("matchList");
 const statusMsg = document.getElementById("statusMsg");
 
 let currentData = null;
-let currentReportMap = new Map();
-let currentResultsMap = new Map();
 let onlyHighlights = false;
 let oddsData = { matches: [] };
 let catalogDates = [];
@@ -201,7 +200,6 @@ function formLine(t, part, label) {
   return `${label}: ${s.p} maç, ${s.w}G ${s.d}B ${s.l}M · attığı ${s.gf}, yediği ${s.ga}`;
 }
 
-// Seçeneği destekleyen (veya desteklemeyen) istatistikler. Modelin iç hesabının dökümü değildir.
 function whyText(key, home, away, h, a) {
   if (!h || !a) return null;
   const hs = h.home;
@@ -227,52 +225,56 @@ function absentText(list) {
     .join(", ");
 }
 
+function calcOutcome(pick, hg, ag) {
+  const h = Number(hg);
+  const a = Number(ag);
+  if (!Number.isFinite(h) || !Number.isFinite(a) || h < 0 || a < 0) return null;
+  switch (pick) {
+    case "MS1": return h > a;
+    case "MSX": return h === a;
+    case "MS2": return h < a;
+    case "O25": return h + a >= 3;
+    case "U25": return h + a < 3;
+    case "KG_VAR": return h > 0 && a > 0;
+    case "KG_YOK": return !(h > 0 && a > 0);
+    case "O15": return h + a >= 2;
+    case "U15": return h + a < 2;
+    case "O35": return h + a >= 4;
+    case "U35": return h + a < 4;
+    case "1X": return h >= a;
+    case "X2": return h <= a;
+    case "12": return h !== a;
+    default: return null;
+  }
+}
+
 function normalizeMatch(match) {
-  const rMatch =
-    (match.match_id && currentReportMap.get(match.match_id)) ||
-    currentReportMap.get(matchKey(match.league_code, match.home, match.away)) ||
-    null;
-
-  const resMatch =
-    (rMatch && rMatch.match_id && currentResultsMap.get(rMatch.match_id)) ||
-    (match.match_id && currentResultsMap.get(match.match_id)) ||
-    null;
-
-  const hg = resMatch?.home_goals ?? match.home_goals;
-  const ag = resMatch?.away_goals ?? match.away_goals;
+  const hg = match.home_goals;
+  const ag = match.away_goals;
   const scoreText = hg !== undefined && hg !== null && ag !== undefined && ag !== null ? `${hg}-${ag}` : null;
-  const isFinished = match.status === "finished" || resMatch?.status === "final";
+  const isFinished = match.status === "finished";
 
-  // 1) Kilitli model raporu (tek geçerli tahmin kaynağı)
-  const modelProbs = {};
-  let modelBest = null;
-  if (rMatch && rMatch.probs && typeof rMatch.probs === "object") {
-    Object.entries(rMatch.probs).forEach(([k, v]) => {
-      const num = Number(v);
-      if (Number.isFinite(num) && num > 0) modelProbs[k] = num;
-    });
-    if (rMatch.best && LABELS[rMatch.best]) modelBest = rMatch.best;
-  }
-
-  // 2) ✓ / ✗ yalnızca kilitli rapor + results/ üzerinden verilir
-  let outcome = null;
-  if (rMatch && modelBest && resMatch?.status === "final" && resMatch.outcomes && typeof resMatch.outcomes[modelBest] === "boolean") {
-    outcome = resMatch.outcomes[modelBest];
-  }
-
-  // 3) Piyasa verisi (ayrı tutulur, model yerine geçmez).
-  // Takip kaydı yoksa yalnızca başlamamış maçın verisi gösterilir.
+  // 21 ligin tamamı için tek kaynak: BSD piyasa (adil olasılık) verisi
   const odds = findOdds(match);
-  const marketProbs = mapMarket(odds ? odds.latest?.probs : match.status === "notstarted" ? match.market_probs : null);
+  const marketProbs = mapMarket(odds ? odds.latest?.probs : match.market_probs);
   const firstProbs = mapMarket(odds?.first?.probs);
+  const best = leader(marketProbs);
+  const isHighlight = Boolean(best && marketProbs[best] >= HIGHLIGHT_THRESHOLD);
+
+  // Oran hareketi satırı
   let movement = null;
-  const top = leader(marketProbs);
-  if (top && leader(firstProbs)) {
-    const text = moveText(firstProbs[top], marketProbs[top]);
-    const changed = leader(firstProbs) !== top;
+  if (best && leader(firstProbs)) {
+    const text = moveText(firstProbs[best], marketProbs[best]);
+    const changed = leader(firstProbs) !== best;
     if (text || changed) {
-      movement = `Piyasa ${LABELS[top]}: ${text || formatFairOdd(marketProbs[top])}${changed ? " · lider değişti" : ""}`;
+      movement = `Piyasa ${LABELS[best]}: ${text || formatFairOdd(marketProbs[best])}${changed ? " · lider değişti" : ""}`;
     }
+  }
+
+  // Maç bittiği an doğrudan skora göre ✓ / ✗
+  let outcome = null;
+  if (isFinished && best && hg !== undefined && hg !== null && ag !== undefined && ag !== null) {
+    outcome = calcOutcome(best, hg, ag);
   }
 
   const parts = [];
@@ -293,24 +295,21 @@ function normalizeMatch(match) {
     awayForm,
     homeAbsent: absentText(match.home_absent),
     awayAbsent: absentText(match.away_absent),
-    modelReason: rMatch?.reason || null,
     home: String(match.home || "-"),
     away: String(match.away || "-"),
     kickoff: match.kickoff,
     status: match.status,
     league_code: match.league_code,
-    hasReport: Boolean(rMatch),
-    modelProbs,
-    modelBest,
     marketProbs,
     firstProbs,
+    best,
     movement,
     odds,
     reason: parts.join(" · "),
     scoreText,
     isFinished,
     outcome,
-    isHighlight: Boolean(rMatch?.isHighlight),
+    isHighlight,
   };
 }
 
@@ -365,9 +364,9 @@ function createMatchRow(rawMatch) {
   }
   summary.appendChild(teamsBox);
 
-  // Sağ: yalnızca kilitli model tahmini
+  // Sağ: BSD piyasa lideri + anlık kırmızı/yeşil
   const pickBox = el("span", "row-pick mk-pick");
-  if (match.hasReport && match.modelBest) {
+  if (match.best) {
     let prefix = "";
     if (match.outcome === true) {
       prefix = "✓ ";
@@ -378,12 +377,12 @@ function createMatchRow(rawMatch) {
     } else {
       paint(pickBox, "#f1f5f9", "#334155", "#cbd5e1");
     }
-    const labelText = `${match.isHighlight ? "★ " : ""}${prefix}${LABELS[match.modelBest] || match.modelBest}`;
+    const labelText = `${match.isHighlight ? "★ " : ""}${prefix}${LABELS[match.best] || match.best}`;
     pickBox.appendChild(el("span", "row-pick-label", labelText));
-    pickBox.appendChild(el("span", "", formatPct(match.modelProbs[match.modelBest])));
+    pickBox.appendChild(el("span", "", formatPct(match.marketProbs[match.best])));
   } else {
     paint(pickBox, "#f1f5f9", "#64748b", "#e2e8f0");
-    pickBox.appendChild(el("span", "row-pick-label", "Rapor Yok"));
+    pickBox.appendChild(el("span", "row-pick-label", "Oran Yok"));
   }
   summary.appendChild(pickBox);
   summary.appendChild(el("span", "row-caret", "▾"));
@@ -391,19 +390,22 @@ function createMatchRow(rawMatch) {
 
   // Detay paneli
   const body = el("div", "row-body");
-  if (match.hasReport && Object.keys(match.modelProbs).length > 0) {
-    body.appendChild(el("div", "market-note", "Kilitli Model Olasılıkları (Maç öncesi rapor)"));
-    body.appendChild(probGrid(match.modelProbs, match.modelBest));
+  if (Object.keys(match.marketProbs).length > 0) {
+    const note = match.odds
+      ? `BSD Piyasa (Adil oran) · İlk görülen: ${formatDateTime(match.odds.first?.at)} · Son: ${formatDateTime(match.odds.latest?.at)}`
+      : "BSD Piyasa Verisi (Adil oran)";
+    body.appendChild(el("div", "market-note", note));
+    body.appendChild(probGrid(match.marketProbs, match.best, match.firstProbs));
   } else {
-    body.appendChild(el("div", "market-note", "Bu maç için kilitli model raporu bulunmuyor."));
+    body.appendChild(el("div", "market-note", "Bu maç için henüz BSD oran verisi bulunmuyor."));
   }
 
-  if (match.modelBest) {
-    const why = whyText(match.modelBest, match.home, match.away, match.homeForm, match.awayForm);
-    if (why || match.modelReason) {
+  if (match.best) {
+    const why = whyText(match.best, match.home, match.away, match.homeForm, match.awayForm);
+    if (why) {
       const box = el("div", "reason");
-      box.appendChild(el("strong", "", `${LABELS[match.modelBest]} neden öne çıktı? `));
-      box.appendChild(document.createTextNode([match.modelReason, why].filter(Boolean).join(" ")));
+      box.appendChild(el("strong", "", `${LABELS[match.best]} istatistiği: `));
+      box.appendChild(document.createTextNode(why));
       body.appendChild(box);
     }
   }
@@ -421,14 +423,6 @@ function createMatchRow(rawMatch) {
     if (absent) box.appendChild(el("div", "", `Eksik / şüpheli: ${absent}`));
     body.appendChild(box);
   });
-
-  if (Object.keys(match.marketProbs).length > 0) {
-    const note = match.odds
-      ? `Piyasa (bilgi amaçlı, adil oran) · İlk görülen: ${formatDateTime(match.odds.first?.at)} · Son: ${formatDateTime(match.odds.latest?.at)}`
-      : "BSD Piyasa Verisi (Bilgi amaçlı)";
-    body.appendChild(el("div", "market-note", note));
-    body.appendChild(probGrid(match.marketProbs, null, match.firstProbs));
-  }
 
   if (match.reason) {
     const rBox = el("div", "reason");
@@ -475,45 +469,20 @@ function renderMatches() {
 
 async function loadDate(dateStr) {
   statusMsg.textContent = "Veriler yükleniyor...";
-  currentReportMap = new Map();
-  currentResultsMap = new Map();
 
   try {
     oddsData = await loadOdds();
     formData = await loadForm();
-    const [bsdRes, repRes, resRes] = await Promise.allSettled([
-      fetch(`./site_data/bsd/${dateStr}.json?v=${Date.now()}`),
-      fetch(`./site_data/reports/${dateStr}.json?v=${Date.now()}`),
-      fetch(`./site_data/results/${dateStr}.json?v=${Date.now()}`),
-    ]);
+    const bsdRes = await fetch(`./site_data/bsd/${dateStr}.json?v=${Date.now()}`);
 
-    // Rapor gövdesi yalnızca bir kez okunabilir
-    const repData = repRes.status === "fulfilled" && repRes.value.ok ? await repRes.value.json() : null;
-
-    if (bsdRes.status === "fulfilled" && bsdRes.value.ok) {
-      currentData = await bsdRes.value.json();
-    } else if (repData) {
-      currentData = repData;
+    if (bsdRes.ok) {
+      currentData = await bsdRes.json();
     } else {
       const upcoming = (oddsData.matches || [])
         .filter((m) => dayOf(m.kickoff) === dateStr)
         .map((m) => ({ ...m, status: new Date(m.kickoff) > new Date() ? "notstarted" : "started" }));
       if (!upcoming.length) throw new Error("Bu tarih için veri yok.");
       currentData = { date: dateStr, generated_at: oddsData.updated_at, matches: upcoming };
-    }
-
-    if (repData) {
-      const hlSet = new Set(repData.highlight_ids || []);
-      (repData.matches || []).forEach((rm) => {
-        const enriched = { ...rm, isHighlight: hlSet.has(rm.match_id) };
-        if (rm.match_id) currentReportMap.set(rm.match_id, enriched);
-        currentReportMap.set(matchKey(rm.league_code, rm.home, rm.away), enriched);
-      });
-    }
-
-    if (resRes.status === "fulfilled" && resRes.value.ok) {
-      const resData = await resRes.value.json();
-      Object.entries(resData.matches || {}).forEach(([id, val]) => currentResultsMap.set(id, val));
     }
 
     const leagues = [...new Set((currentData.matches || []).map((m) => m.league_code))].sort();
@@ -529,7 +498,7 @@ async function loadDate(dateStr) {
 
     metaBar.textContent = "";
     [
-      ["Tarih: ", currentData.report_date || currentData.date || dateStr],
+      ["Tarih: ", currentData.date || dateStr],
       ["Güncelleme: ", formatDateTime(currentData.generated_at || currentData.captured_at)],
       ["Maç Sayısı: ", (currentData.matches || []).length],
     ].forEach(([label, value]) => {
