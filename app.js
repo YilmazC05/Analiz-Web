@@ -80,7 +80,7 @@ function card(row){
   const {m,best,p}=row, box=el("article","card"), top=el("header");
   top.append(el("span","",LEAGUES[m.league_code]),el("span","",time.format(new Date(m.kickoff))+" TSİ"));
   const team=el("h3","",m.home+" – "+m.away), market=el("p","market",LABELS[best]);const marker=outcomeMark(m,best);if(marker)market.append(marker);
-  const number=el("div","number");number.append(el("strong","",pct(p)),el("span","","model olasılığı"));
+  const number=el("div","number");number.append(el("strong","",pct(p)),el("span","","model olasılığı (deneysel)"));
   const bar=el("div","progress"), fill=el("div");fill.style.width=(p*100).toFixed(2)+"%";bar.append(fill);bar.setAttribute("aria-hidden","true");
   const reason=el("p","reason",m.reason);
   const detail=el("details"), summary=el("summary","","Diğer sonuç olasılıkları"), dl=el("dl");
@@ -103,10 +103,11 @@ function matchRow(row){
   for(const k of CORE.concat(EXTRAS)){
     const mini=el("div","prob-cell");const label=el("span","",LABELS[k]),value=el("strong","",pct(m.probs[k]));const mark=outcomeMark(m,k);if(mark)value.append(mark);mini.append(label,value);grid.append(mini)
   }
-  expanded.append(grid,el("p","row-note","BSD kadro verileri modele katılmadı. Ham model olasılığıdır."));
+  expanded.append(grid,el("p","row-note","BSD kadro verileri modele katılmadı. Ham deneysel model olasılığıdır."));
   item.append(summary,expanded);return item;
 }
 const ODDS_LABELS={home_win:"Ev sahibi",draw:"Beraberlik",away_win:"Deplasman",under_15_goals:"1,5 alt",over_15_goals:"1,5 üst",under_25_goals:"2,5 alt",over_25_goals:"2,5 üst",under_35_goals:"3,5 alt",over_35_goals:"3,5 üst",btts_yes:"KG var",btts_no:"KG yok",both_teams_to_score_yes:"KG var",both_teams_to_score_no:"KG yok"};
+const CORE_BSD_KEYS=["home_win","draw","away_win","under_25_goals","over_25_goals","btts_yes","btts_no","both_teams_to_score_yes","both_teams_to_score_no"];
 const LINEUP_LABELS={confirmed:"Onaylı ilk 11",predicted:"Tahmini ilk 11",unavailable:"Kadro yok",unknown:"Kadro durumu bilinmiyor"};
 const STATUS_LABELS={notstarted:"Başlamadı",upcoming:"Başlamadı",scheduled:"Başlamadı",finished:"Tamamlandı",live:"Başladı",inprogress:"Başladı","1st_half":"Başladı","2nd_half":"Başladı",halftime:"Başladı",half_time:"Başladı",postponed:"Ertelendi",cancelled:"İptal",extra_time:"Başladı",penalties:"Başladı"};
 const oddsNum=new Intl.NumberFormat("tr-TR",{minimumFractionDigits:2,maximumFractionDigits:2});
@@ -119,6 +120,35 @@ function validBSD(r){
     validMatches.push(m);
   }
   return {...r,matches:validMatches,_skipped_count:r.matches.length-validMatches.length};
+}
+function bestBSDPick(m){
+  const mp=m?.market_probs;
+  if(!mp||typeof mp!=="object")return null;
+  let bestKey=null, bestVal=-1;
+  for(const k of CORE_BSD_KEYS){
+    const v=mp[k];
+    if(Number.isFinite(v)&&v>=0&&v<=1&&v>bestVal){bestVal=v;bestKey=k;}
+  }
+  return bestKey?{key:bestKey,label:ODDS_LABELS[bestKey]||bestKey,p:bestVal}:null;
+}
+function bsdCard(m,pick){
+  const box=el("article","card"), top=el("header");
+  top.append(el("span","",LEAGUES[m.league_code]),el("span","",time.format(new Date(m.kickoff))+" TSİ"));
+  const team=el("h3","",m.home+" – "+m.away), market=el("p","market",pick.label);
+  const number=el("div","number");number.append(el("strong","",pct(pick.p)),el("span","","piyasa olasılığı (BSD)"));
+  const bar=el("div","progress"), fill=el("div");fill.style.width=(pick.p*100).toFixed(2)+"%";bar.append(fill);bar.setAttribute("aria-hidden","true");
+  const lineupText=LINEUP_LABELS[m.lineup_status]||"Kadro durumu bilinmiyor";
+  const hAbs=Number.isInteger(m.home_summary?.absent_count)?m.home_summary.absent_count+" eksik":"eksik bilgisi yok";
+  const aAbs=Number.isInteger(m.away_summary?.absent_count)?m.away_summary.absent_count+" eksik":"eksik bilgisi yok";
+  const reason=el("p","reason",lineupText+" · "+m.home+": "+hAbs+" · "+m.away+": "+aAbs);
+  const detail=el("details"), summary=el("summary","","Diğer piyasa olasılıkları"), dl=el("dl");
+  for(const [k,label] of Object.entries(ODDS_LABELS)){
+    const v=m.market_probs?.[k];
+    if(Number.isFinite(v)&&v>=0&&v<=1)dl.append(el("dt","",label),el("dd","",pct(v)));
+  }
+  detail.append(summary,dl);
+  box.append(top,team,market,number,bar,reason,detail);
+  return box;
 }
 function bsdTeam(m,side){
   const d=m[side+"_summary"]||{}, team=el("div","bsd-team");
@@ -179,19 +209,42 @@ function render(){
   if(warnings.length)showNotice(warnings.join(" "),true);else clearNotice();
   renderBSD();
   cards.replaceChildren();list.replaceChildren();$("matchCount").textContent="";$("bulletinCount").textContent="";
-  $("results").hidden=activeLeague!=="all";
-  $("bulletinTitle").textContent=activeLeague==="all"?"Model bülteni":LEAGUES[activeLeague]+" model bülteni";
-  filterButtons(bsd?.date===date?bsd:report);
-  if(!report){
-    status.className="status empty";$("statusLabel").textContent="Rapor yok";$("statusDetail").textContent="Bu tarih için kayıt yüklenmedi.";
-    $("results").hidden=true;empty(list,"Bu güne ait kayıt bulunamadı","Günlük rapor JSON dosyasını yükleyebilir veya başka bir tarih seçebilirsin.");return;
+  const hasBSD=bsd?.date===date&&bsd.matches.length>0;
+  $("results").hidden=activeLeague!=="all"||(!report&&!hasBSD);
+  $("bulletinTitle").textContent=activeLeague==="all"?"Deneysel model bülteni (referans)":LEAGUES[activeLeague]+" deneysel model bülteni";
+  filterButtons(hasBSD?bsd:report);
+
+  if(hasBSD&&activeLeague==="all"){
+    const bsdPicks=bsd.matches.map(m=>({m,pick:bestBSDPick(m)})).filter(x=>x.pick).sort((a,b)=>b.pick.p-a.pick.p||Date.parse(a.m.kickoff)-Date.parse(b.m.kickoff));
+    $("matchCount").textContent=bsd.matches.length+" BSD maçı";
+    if(bsdPicks.length){
+      for(const item of bsdPicks.slice(0,2))cards.append(bsdCard(item.m,item.pick));
+      if(bsdPicks.length===1)empty(cards,"İkinci maç yok","Bu tarihte piyasa olasılığı olan yalnızca bir maç bulundu.");
+    }else if(report){
+      const rankedFallback=ranking(report,"all");
+      for(const row of rankedFallback.slice(0,2))cards.append(card(row));
+    }else{
+      empty(cards,"Öne çıkan maç yok","Bu tarih için piyasa olasılığı sunulan maç bulunmadı.");
+    }
   }
+
+  if(!report){
+    if(hasBSD){
+      status.className="status real";$("statusLabel").textContent="Piyasa özeti · BSD";$("statusDetail").textContent=dateTime.format(new Date(bsd.captured_at))+" TSİ · Model raporu henüz yok";
+      empty(list,"Model raporu bulunamadı","Piyasa olasılıkları ve kadro özeti yukarıda listelendi.");
+    }else{
+      status.className="status empty";$("statusLabel").textContent="Rapor yok";$("statusDetail").textContent="Bu tarih için kayıt yüklenmedi.";
+      $("results").hidden=true;empty(list,"Bu güne ait kayıt bulunamadı","Günlük rapor JSON dosyasını yükleyebilir veya başka bir tarih seçebilirsin.");
+    }
+    return;
+  }
+
   const isDemo=report.source==="archive_test";const isLocked=!!report.locked_at;
   status.className="status "+(isDemo?"demo":"real");
-  $("statusLabel").textContent=isLocked?"Günlük model · Kilitli":isDemo?"Arşiv model testi · Canlı veri değil":report.source==="latest-db"?"Günlük rapor · Kullanıcı yükledi":"Yerel veri raporu";
-  $("statusDetail").textContent=dateTime.format(new Date(isLocked?report.locked_at:report.generated_at))+" TSİ · "+report.history_count.toLocaleString("tr-TR")+" geçmiş maç"+(isLocked?" · Değiştirilemez kayıt":"");
+  $("statusLabel").textContent=hasBSD?"Piyasa özeti · BSD (öncelikli)":isLocked?"Günlük model · Kilitli":isDemo?"Arşiv model testi · Canlı veri değil":report.source==="latest-db"?"Günlük rapor · Kullanıcı yükledi":"Yerel veri raporu";
+  $("statusDetail").textContent=hasBSD?dateTime.format(new Date(bsd.captured_at))+" TSİ · BSD verisi öne alındı · "+report.history_count.toLocaleString("tr-TR")+" geçmiş maçlı deneysel arşiv":dateTime.format(new Date(isLocked?report.locked_at:report.generated_at))+" TSİ · "+report.history_count.toLocaleString("tr-TR")+" geçmiş maç"+(isLocked?" · Değiştirilemez kayıt":"");
   const ranked=ranking(report,activeLeague);$("bulletinCount").textContent=ranked.length+" maç";
-  if(activeLeague==="all"){
+  if(!hasBSD&&activeLeague==="all"){
     $("matchCount").textContent=ranked.length+" incelenen maç";
     const top=isLocked?report.highlight_ids.map(id=>ranked.find(r=>r.m.match_id===id)).filter(Boolean):ranked.slice(0,2);
     if(!top.length)empty(cards,"Öne çıkan maç yok","Bu tarih için işlenmiş maç bulunmadı.");
