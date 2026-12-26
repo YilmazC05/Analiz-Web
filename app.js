@@ -16,19 +16,25 @@ function dateKey(d=new Date()) {
 function validDate(s){return /^\d{4}-\d{2}-\d{2}$/.test(s)&&!Number.isNaN(Date.parse(s+"T00:00:00Z"))&&new Date(s+"T00:00:00Z").toISOString().slice(0,10)===s;}
 function isText(x,max=300){return typeof x==="string"&&x.length>0&&x.length<=max;}
 function validTime(x){return typeof x==="string"&&!Number.isNaN(Date.parse(x))&&/(Z|[+-]\d\d:\d\d)$/.test(x)}
+function validateMatch(m,r,ids){
+  if(!m||!isText(m.match_id,300)||ids.has(m.match_id)||!Object.hasOwn(LEAGUES,m.league_code)||!isText(m.home,100)||!isText(m.away,100)||!isText(m.reason,1200)||!validTime(m.kickoff)||!validTime(m.fresh)||dateKey(new Date(m.kickoff))!==r.report_date||Date.parse(m.kickoff)<=Date.parse(r.generated_at)||Date.parse(m.fresh)>Date.parse(r.generated_at)||!m.probs)return "Rapor maç kaydı geçersiz.";
+  for(const k of CORE.concat(EXTRAS))if(!Number.isFinite(m.probs[k])||m.probs[k]<0||m.probs[k]>1)return "Olasılık değeri geçersiz.";
+  const p=m.probs, close=(a,b)=>Math.abs(a-b)<.0001;
+  if(!close(p.MS1+p.MSX+p.MS2,1)||!close(p.U25+p.O25,1)||!close(p.KG_VAR+p.KG_YOK,1)||!close(p.U15+p.O15,1)||!close(p.U35+p.O35,1)||!close(p["1X"]+p.MS2,1)||!close(p.X2+p.MS1,1)||!close(p["12"]+p.MSX,1))return "Olasılık toplamları tutarsız.";
+  return null;
+}
 function validate(r) {
   if(!r||r.schema_version!==1||!validDate(r.report_date)||!validTime(r.generated_at)||dateKey(new Date(r.generated_at))!==r.report_date||!["latest-db","local_db","archive_test"].includes(r.source)||!Number.isInteger(r.history_count)||r.history_count<0||r.threshold!==.65||!Array.isArray(r.matches)||r.matches.length>300)throw Error("Rapor biçimi geçersiz.");
-  const ids=new Set();
+  const ids=new Set(), validMatches=[], skipped=[];
   for(const m of r.matches) {
-    if(!m||!isText(m.match_id,300)||ids.has(m.match_id)||!Object.hasOwn(LEAGUES,m.league_code)||!isText(m.home,100)||!isText(m.away,100)||!isText(m.reason,1200)||!validTime(m.kickoff)||!validTime(m.fresh)||dateKey(new Date(m.kickoff))!==r.report_date||Date.parse(m.kickoff)<=Date.parse(r.generated_at)||Date.parse(m.fresh)>Date.parse(r.generated_at)||!m.probs)throw Error("Rapor maç kaydı geçersiz.");
+    const err=validateMatch(m,r,ids);
+    if(err){skipped.push({id:m?.match_id||"bilinmeyen",reason:err});continue;}
     ids.add(m.match_id);
-    for(const k of CORE.concat(EXTRAS))if(!Number.isFinite(m.probs[k])||m.probs[k]<0||m.probs[k]>1)throw Error("Olasılık değeri geçersiz.");
-    const p=m.probs, close=(a,b)=>Math.abs(a-b)<.0001;
-    if(!close(p.MS1+p.MSX+p.MS2,1)||!close(p.U25+p.O25,1)||!close(p.KG_VAR+p.KG_YOK,1)||!close(p.U15+p.O15,1)||!close(p.U35+p.O35,1)||!close(p["1X"]+p.MS2,1)||!close(p.X2+p.MS1,1)||!close(p["12"]+p.MSX,1))throw Error("Olasılık toplamları tutarsız.");
+    validMatches.push(m);
   }
-  return r;
+  return {...r,matches:validMatches,_skipped:skipped};
 }
-let archive={}, demo=null, bsd=null, lockedReports={}, resultReports={}, bsdReports={}, archiveDates=[], activeLeague="all", date=dateKey();
+let archive={}, demo=null, bsd=null, lockedReports={}, resultReports={}, bsdReports={}, loadErrors={}, archiveDates=[], activeLeague="all", date=dateKey();
 try{
   const stored=JSON.parse(localStorage.getItem(KEY)||"{}");
   for(const [k,r] of Object.entries(stored)){try{if(k===r.report_date&&r.source!=="archive_test")archive[k]=validate(r)}catch{}}
@@ -37,6 +43,7 @@ try{
 }catch{}
 function el(tag,cls,text){const n=document.createElement(tag);if(cls)n.className=cls;if(text!==undefined)n.textContent=text;return n;}
 function showNotice(message,error=false){const node=$("notice");node.hidden=false;node.className=error?"notice error":"notice";node.textContent=message;}
+function clearNotice(){const node=$("notice");node.hidden=true;node.className="notice";node.textContent="";}
 function persistFilters(){try{localStorage.setItem(FILTER_KEY,activeLeague);}catch{}}
 function filterButtons(report){
   const parent=$("leagueFilters");parent.replaceChildren();
@@ -105,12 +112,13 @@ const STATUS_LABELS={notstarted:"Başlamadı",upcoming:"Başlamadı",scheduled:"
 const oddsNum=new Intl.NumberFormat("tr-TR",{minimumFractionDigits:2,maximumFractionDigits:2});
 function validBSD(r){
   if(!r||r.source!=="BSD"||!validDate(r.date)||!validTime(r.captured_at)||!Array.isArray(r.matches)||r.matches.length>70)throw Error("BSD verisi okunamadı.");
-  const ids=new Set();
+  const ids=new Set(), validMatches=[];
   for(const m of r.matches){
-    if(!m||!Number.isInteger(m.id)||ids.has(m.id)||!Object.hasOwn(LEAGUES,m.league_code)||!isText(m.home,100)||!isText(m.away,100)||!validTime(m.kickoff)||dateKey(new Date(m.kickoff))!==r.date)throw Error("BSD maç kaydı geçersiz.");
+    if(!m||!Number.isInteger(m.id)||ids.has(m.id)||!Object.hasOwn(LEAGUES,m.league_code)||!isText(m.home,100)||!isText(m.away,100)||!validTime(m.kickoff)||dateKey(new Date(m.kickoff))!==r.date)continue;
     ids.add(m.id);
+    validMatches.push(m);
   }
-  return r;
+  return {...r,matches:validMatches,_skipped_count:r.matches.length-validMatches.length};
 }
 function bsdTeam(m,side){
   const d=m[side+"_summary"]||{}, team=el("div","bsd-team");
@@ -164,6 +172,11 @@ function render(){
   $("dateInput").value=date;$("dateInput").max=dateKey();$("nextDay").disabled=date>=dateKey();
   const report=lockedReports[date]||archive[date]||(demo&&demo.report_date===date?demo:null), status=$("status");bsd=bsdReports[date]||null;
   const cards=$("cards"), list=$("matchList");
+  const warnings=[];
+  if(loadErrors[date]?.length)warnings.push(...loadErrors[date]);
+  if(report?._skipped?.length)warnings.push(report._skipped.length+" bozuk maç kaydı atlandı.");
+  if(bsd?._skipped_count)warnings.push(bsd._skipped_count+" bozuk BSD maç kaydı atlandı.");
+  if(warnings.length)showNotice(warnings.join(" "),true);else clearNotice();
   renderBSD();
   cards.replaceChildren();list.replaceChildren();$("matchCount").textContent="";$("bulletinCount").textContent="";
   $("results").hidden=activeLeague!=="all";
@@ -209,20 +222,28 @@ $("fileInput").addEventListener("change",async e=>{
     if(file.size>2_000_000)throw Error("Rapor dosyası fazla büyük.");
     const r=validate(JSON.parse(await file.text()));if(lockedReports[r.report_date])throw Error("Bu tarihte kilitli resmi rapor var; değiştirilemez.");
     if(r.report_date>dateKey())throw Error("Gelecek tarihli rapor kabul edilmez.");
-    if(r.source==="archive_test"){demo=r;date=r.report_date;render();showNotice("Arşiv testi geçici olarak gösteriliyor; canlı rapor değildir.");return;}
+    if(r.source==="archive_test"){demo=r;date=r.report_date;render();showNotice("Arşiv testi geçici olarak gösteriliyor; canlı rapor değildir."+(r._skipped.length?" ("+r._skipped.length+" bozuk maç atlandı.)":""));return;}
     if(archive[r.report_date]){
       if(JSON.stringify(archive[r.report_date])!==JSON.stringify(r))throw Error("Bu tarih için kayıt zaten var. Eski rapor değiştirilmedi.");
       date=r.report_date;render();showNotice("Bu rapor zaten kayıtlı.");return;
     }
     const next={...archive,[r.report_date]:r};
     try{localStorage.setItem(KEY,JSON.stringify(next));}catch{throw Error("Tarayıcı depolama alanı kullanılamıyor; rapor kaydedilmedi.")}
-    archive=next;date=r.report_date;render();showNotice("Rapor bu cihazda tarihli olarak kaydedildi.");
+    archive=next;date=r.report_date;render();showNotice("Rapor bu cihazda tarihli olarak kaydedildi."+(r._skipped.length?" ("+r._skipped.length+" bozuk maç atlandı.)":""));
   }catch(err){showNotice(err instanceof Error?err.message:"Dosya okunamadı.",true)}
 });
 function validLocked(r){
-  validate(r);
-  if(r.source!=="latest-db"||!validTime(r.locked_at)||Date.parse(r.locked_at)<Date.parse(r.generated_at)||dateKey(new Date(r.locked_at))!==r.report_date||!Array.isArray(r.highlight_ids)||r.highlight_ids.length>2||new Set(r.highlight_ids).size!==r.highlight_ids.length||r.highlight_ids.some(id=>!r.matches.some(m=>m.match_id===id))||r.matches.some(m=>Date.parse(m.kickoff)<=Date.parse(r.locked_at)||!CORE.includes(m.best)))throw Error("Kilitli rapor geçersiz.");
-  return r;
+  const checked=validate(r);
+  if(checked.source!=="latest-db"||!validTime(checked.locked_at)||Date.parse(checked.locked_at)<Date.parse(checked.generated_at)||dateKey(new Date(checked.locked_at))!==checked.report_date||!Array.isArray(checked.highlight_ids)||checked.highlight_ids.length>2||new Set(checked.highlight_ids).size!==checked.highlight_ids.length)throw Error("Kilitli rapor geçersiz.");
+  const validIds=new Set(checked.matches.map(m=>m.match_id));
+  const cleanHighlights=checked.highlight_ids.filter(id=>validIds.has(id));
+  const skippedLocked=[];
+  const validMatches=[];
+  for(const m of checked.matches){
+    if(Date.parse(m.kickoff)<=Date.parse(checked.locked_at)||!CORE.includes(m.best)){skippedLocked.push({id:m.match_id,reason:"Kilitli rapor maç kuralına uymuyor."});continue;}
+    validMatches.push(m);
+  }
+  return {...checked,matches:validMatches,highlight_ids:cleanHighlights.filter(id=>validMatches.some(m=>m.match_id===id)),_skipped:[...(checked._skipped||[]),...skippedLocked]};
 }
 function validatedResults(r,report){
   if(!r||r.date!==report.report_date||!validTime(r.evaluated_at)||dateKey(new Date(r.evaluated_at))<=report.report_date||!r.matches||typeof r.matches!=="object")throw Error("Sonuç kaydı geçersiz");
@@ -238,10 +259,18 @@ function validatedResults(r,report){
 async function readJSON(url){const r=await fetch(url,{cache:"no-store"});if(!r.ok)throw Error("Veri dosyası bulunamadı");return r.json();}
 async function loadDate(key){
   if(!validDate(key)||!archiveDates.includes(key))return;
+  const errs=[];
   const results=await Promise.allSettled([readJSON("site_data/reports/"+key+".json"),readJSON("site_data/bsd/"+key+".json"),readJSON("site_data/results/"+key+".json")]);
-  if(results[0].status==="fulfilled")try{const x=validLocked(results[0].value);if(x.report_date===key)lockedReports[key]=x;}catch{}
-  if(results[1].status==="fulfilled")try{const x=validBSD(results[1].value);if(x.date===key)bsdReports[key]=x;}catch{}
-  if(results[2].status==="fulfilled"&&lockedReports[key])try{resultReports[key]=validatedResults(results[2].value,lockedReports[key]);}catch{}
+  if(results[0].status==="fulfilled"){
+    try{const x=validLocked(results[0].value);if(x.report_date===key)lockedReports[key]=x;}catch(err){errs.push("Rapor okunamadı: "+(err instanceof Error?err.message:"biçim hatası"));}
+  }
+  if(results[1].status==="fulfilled"){
+    try{const x=validBSD(results[1].value);if(x.date===key)bsdReports[key]=x;}catch(err){errs.push("BSD kaydı okunamadı.");}
+  }
+  if(results[2].status==="fulfilled"&&lockedReports[key]){
+    try{resultReports[key]=validatedResults(results[2].value,lockedReports[key]);}catch(err){errs.push("Sonuç dosyası okunamadı.");}
+  }
+  loadErrors[key]=errs;
   if(date===key)render();
 }
 render();
