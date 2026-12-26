@@ -15,28 +15,42 @@ const LABELS = {
   U35: "3.5 Alt",
 };
 
+// En çok oynanan 20 lig (TFF 1. Lig dahil)
 const LEAGUE_NAMES = {
+  T1: "Türkiye Süper Lig",
+  T2: "Türkiye TFF 1. Lig",
   E0: "İngiltere Premier Lig",
-  SC0: "İskoçya Premiership",
-  T1: "Süper Lig",
+  E1: "İngiltere Championship",
+  E2: "İngiltere League One",
   D1: "Almanya Bundesliga",
-  SP1: "İspanya La Liga",
+  D2: "Almanya 2. Bundesliga",
   I1: "İtalya Serie A",
+  I2: "İtalya Serie B",
+  SP1: "İspanya La Liga",
+  SP2: "İspanya La Liga 2",
   F1: "Fransa Ligue 1",
+  F2: "Fransa Ligue 2",
   N1: "Hollanda Eredivisie",
+  P1: "Portekiz Primeira Liga",
+  B1: "Belçika Pro League",
+  SC0: "İskoçya Premiership",
+  SC1: "İskoçya Championship",
+  G1: "Yunanistan Süper Lig",
+  A1: "Avusturya Bundesliga",
+  SW1: "İsviçre Süper Lig",
 };
 
 const CORE_KEYS = ["MS1", "MSX", "MS2", "KG_VAR", "O25", "U25"];
 
 const dateSelect = document.getElementById("dateSelect");
 const leagueSelect = document.getElementById("leagueSelect");
+const highlightToggle = document.getElementById("highlightToggle");
 const metaBar = document.getElementById("metaBar");
-const highlightSection = document.getElementById("highlightSection");
-const highlightList = document.getElementById("highlightList");
 const matchList = document.getElementById("matchList");
 const statusMsg = document.getElementById("statusMsg");
 
 let currentData = null;
+let onlyHighlights = false;
 
 function formatPct(val) {
   return `%${(val * 100).toFixed(1)}`;
@@ -48,7 +62,7 @@ function formatFairOdd(val) {
 }
 
 function formatTime(isoStr) {
-  if (!isoStr) return "";
+  if (!isoStr) return "--:--";
   const d = new Date(isoStr);
   return d.toLocaleTimeString("tr-TR", { hour: "2-digit", minute: "2-digit" });
 }
@@ -69,20 +83,89 @@ function getLeagueName(code) {
   return LEAGUE_NAMES[code] || code || "Diğer";
 }
 
-function createCard(match, isHighlight = false) {
+function getInitials(name) {
+  if (!name) return "?";
+  const words = name.trim().split(/\s+/);
+  if (words.length === 1) return words[0].slice(0, 2).toUpperCase();
+  return (words[0][0] + words[1][0]).toUpperCase();
+}
+
+function buildTeamHtml(name, logoUrl) {
+  const initials = getInitials(name);
+  const logoHtml = logoUrl
+    ? `<img class="team-logo" src="${logoUrl}" alt="${name}" loading="lazy" onerror="this.outerHTML='<span class=&quot;team-fallback&quot;>${initials}</span>'" />`
+    : `<span class="team-fallback">${initials}</span>`;
+  return `<span class="team-item">${logoHtml}<span class="team-name">${name}</span></span>`;
+}
+
+function extractXG(reason) {
+  if (!reason) return null;
+  const m = reason.match(/(\d+(?:\.\d+)?)\s*[–-]\s*(\d+(?:\.\d+)?)/);
+  if (!m) return null;
+  return {
+    home: parseFloat(m[1]),
+    away: parseFloat(m[2]),
+    total: parseFloat(m[1]) + parseFloat(m[2]),
+  };
+}
+
+function getSpecificNote(match, key) {
+  const p = match.probs || {};
+  const val = p[key];
+  const label = LABELS[key] || key;
+  const xg = extractXG(match.reason);
+  const pct = val !== undefined ? formatPct(val) : "-";
+  const odd = formatFairOdd(val);
+
+  if (key === "MS1") {
+    const dc = p["1X"] !== undefined ? formatPct(p["1X"]) : "-";
+    const xgText = xg ? ` (${match.home} gol beklentisi: ${xg.home.toFixed(2)})` : "";
+    return `<strong>${label}:</strong> ${pct} (Adil oran ${odd}). Kaybetmeme (1X) olasılığı ${dc}${xgText}.`;
+  }
+  if (key === "MSX") {
+    const noDraw = p["12"] !== undefined ? formatPct(p["12"]) : "-";
+    const xgText = xg ? ` Gol beklentisi farkı: ${Math.abs(xg.home - xg.away).toFixed(2)}.` : "";
+    return `<strong>${label}:</strong> ${pct} (Adil oran ${odd}). Beraberlik dışı (12) ihtimali ${noDraw}.${xgText}`;
+  }
+  if (key === "MS2") {
+    const dc = p["X2"] !== undefined ? formatPct(p["X2"]) : "-";
+    const xgText = xg ? ` (${match.away} gol beklentisi: ${xg.away.toFixed(2)})` : "";
+    return `<strong>${label}:</strong> ${pct} (Adil oran ${odd}). Kaybetmeme (X2) olasılığı ${dc}${xgText}.`;
+  }
+  if (key === "KG_VAR") {
+    const yok = p["KG_YOK"] !== undefined ? formatPct(p["KG_YOK"]) : "-";
+    const minXg = xg ? ` Düşük tarafın gol beklentisi: ${Math.min(xg.home, xg.away).toFixed(2)}.` : "";
+    return `<strong>${label}:</strong> ${pct} (Adil oran ${odd}). KG Yok olasılığı ${yok}.${minXg}`;
+  }
+  if (key === "O25") {
+    const o15 = p["O15"] !== undefined ? formatPct(p["O15"]) : "-";
+    const o35 = p["O35"] !== undefined ? formatPct(p["O35"]) : "-";
+    const tot = xg ? ` Toplam gol beklentisi: ${xg.total.toFixed(2)}.` : "";
+    return `<strong>${label}:</strong> ${pct} (Adil oran ${odd}). 1.5 Üst: ${o15} · 3.5 Üst: ${o35}.${tot}`;
+  }
+  if (key === "U25") {
+    const u15 = p["U15"] !== undefined ? formatPct(p["U15"]) : "-";
+    const u35 = p["U35"] !== undefined ? formatPct(p["U35"]) : "-";
+    const tot = xg ? ` Toplam gol beklentisi: ${xg.total.toFixed(2)}.` : "";
+    return `<strong>${label}:</strong> ${pct} (Adil oran ${odd}). 1.5 Alt: ${u15} · 3.5 Alt: ${u35}.${tot}`;
+  }
+  return `<strong>${label}:</strong> ${pct} (Adil oran ${odd}).`;
+}
+
+function createMatchRow(match, isHighlight = false) {
   const bestKey = match.best;
   const bestProb = match.probs?.[bestKey] ?? 0;
   const bestLabel = LABELS[bestKey] || bestKey;
 
-  const card = document.createElement("article");
-  card.className = `card${isHighlight ? " is-highlight" : ""}`;
+  const details = document.createElement("details");
+  details.className = `match-row${isHighlight ? " is-highlight" : ""}`;
 
   const probItemsHtml = CORE_KEYS.map((key) => {
     const p = match.probs?.[key];
     if (p === undefined) return "";
     const isTop = key === bestKey;
     return `
-      <div class="prob-item${isTop ? " top" : ""}">
+      <div class="prob-item${isTop ? " top selected" : ""}" data-key="${key}">
         <div class="prob-key">${LABELS[key] || key}</div>
         <div class="prob-pct">${formatPct(p)}</div>
         <div class="prob-fair">Oran: ${formatFairOdd(p)}</div>
@@ -90,34 +173,38 @@ function createCard(match, isHighlight = false) {
     `;
   }).join("");
 
-  card.innerHTML = `
-    <div class="card-head">
-      <span>${getLeagueName(match.league_code)}</span>
-      <span class="time-badge">${formatTime(match.kickoff)}</span>
-    </div>
-    <div class="teams">
-      <span>${match.home}</span>
-      <span class="vs">vs</span>
-      <span>${match.away}</span>
-    </div>
-    <div class="best-box">
-      <div>
-        <div class="best-label">${isHighlight ? "Öne Çıkan" : "En Olası"}</div>
-        <div class="best-value">${bestLabel}</div>
-      </div>
-      <div class="best-metrics">
-        <div class="best-prob">${formatPct(bestProb)}</div>
-        <div class="best-odds">Adil oran: ${formatFairOdd(bestProb)}</div>
-      </div>
-    </div>
-    <details class="card-details">
-      <summary>İstatistik ve diğer olasılıklar ▾</summary>
+  details.innerHTML = `
+    <summary>
+      <span class="row-time">${formatTime(match.kickoff)}</span>
+      <span class="row-teams">
+        ${buildTeamHtml(match.home, match.home_logo)}
+        <span class="row-vs">-</span>
+        ${buildTeamHtml(match.away, match.away_logo)}
+      </span>
+      <span class="row-pick">
+        <span class="row-pick-label">${isHighlight ? "★ " : ""}${bestLabel}</span>
+        <span>${formatPct(bestProb)}</span>
+      </span>
+      <span class="row-caret">▾</span>
+    </summary>
+    <div class="row-body">
       <div class="prob-grid">${probItemsHtml}</div>
-      ${match.reason ? `<div class="reason">${match.reason}</div>` : ""}
-    </details>
+      <div class="market-note">${getSpecificNote(match, bestKey)}</div>
+      ${match.reason ? `<div class="reason"><strong>Maç özeti:</strong> ${match.reason}</div>` : ""}
+    </div>
   `;
 
-  return card;
+  const items = details.querySelectorAll(".prob-item");
+  const noteBox = details.querySelector(".market-note");
+  items.forEach((item) => {
+    item.addEventListener("click", () => {
+      items.forEach((el) => el.classList.remove("selected"));
+      item.classList.add("selected");
+      noteBox.innerHTML = getSpecificNote(match, item.dataset.key);
+    });
+  });
+
+  return details;
 }
 
 function renderMatches() {
@@ -125,22 +212,14 @@ function renderMatches() {
   const selectedLeague = leagueSelect.value;
   const highlightSet = new Set(currentData.highlight_ids || []);
 
-  const filtered = (currentData.matches || []).filter((m) =>
-    selectedLeague === "ALL" ? true : m.league_code === selectedLeague
-  );
+  const filtered = (currentData.matches || []).filter((m) => {
+    const leagueOk = selectedLeague === "ALL" ? true : m.league_code === selectedLeague;
+    const hlOk = onlyHighlights ? highlightSet.has(m.match_id) : true;
+    return leagueOk && hlOk;
+  });
 
-  highlightList.innerHTML = "";
   matchList.innerHTML = "";
 
-  const highlights = filtered.filter((m) => highlightSet.has(m.match_id));
-  if (highlights.length > 0) {
-    highlightSection.classList.remove("hidden");
-    highlights.forEach((m) => highlightList.appendChild(createCard(m, true)));
-  } else {
-    highlightSection.classList.add("hidden");
-  }
-
-  // Liglere göre grupla
   const groups = {};
   filtered.forEach((m) => {
     const code = m.league_code || "OTHER";
@@ -148,8 +227,6 @@ function renderMatches() {
     groups[code].push(m);
   });
 
-  // matchList'i lig gruplarına uygun tek sütunlu kapsayıcı olarak kullan
-  matchList.className = "";
   Object.keys(groups)
     .sort()
     .forEach((code) => {
@@ -161,12 +238,12 @@ function renderMatches() {
       title.textContent = `${getLeagueName(code)} (${groups[code].length})`;
       groupWrap.appendChild(title);
 
-      const grid = document.createElement("div");
-      grid.className = "cards-grid";
+      const rowsWrap = document.createElement("div");
+      rowsWrap.className = "rows-wrap";
       groups[code].forEach((m) =>
-        grid.appendChild(createCard(m, highlightSet.has(m.match_id)))
+        rowsWrap.appendChild(createMatchRow(m, highlightSet.has(m.match_id)))
       );
-      groupWrap.appendChild(grid);
+      groupWrap.appendChild(rowsWrap);
 
       matchList.appendChild(groupWrap);
     });
@@ -231,5 +308,10 @@ async function init() {
 
 dateSelect.addEventListener("change", (e) => loadDate(e.target.value));
 leagueSelect.addEventListener("change", renderMatches);
+highlightToggle.addEventListener("click", () => {
+  onlyHighlights = !onlyHighlights;
+  highlightToggle.classList.toggle("active", onlyHighlights);
+  renderMatches();
+});
 
 init();
