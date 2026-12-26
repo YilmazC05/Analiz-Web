@@ -34,9 +34,9 @@ const BSD_MAP = {
 const LEAGUE_NAMES = {
   T1: "🇹🇷 Türkiye Süper Lig",
   T2: "🇹🇷 Türkiye TFF 1. Lig",
-  E0: "🏴󠁧󠁢󠁥󠁮󠁧󠁿 İngiltere Premier Lig",
-  E1: "🏴󠁧󠁢󠁥󠁮󠁧󠁿 İngiltere Championship",
-  E2: "🏴󠁧󠁢󠁥󠁮󠁧󠁿 İngiltere League One",
+  E0: "🇬🇧 İngiltere Premier Lig",
+  E1: "🇬🇧 İngiltere Championship",
+  E2: "🇬🇧 İngiltere League One",
   D1: "🇩🇪 Almanya Bundesliga",
   D2: "🇩🇪 Almanya 2. Bundesliga",
   I1: "🇮🇹 İtalya Serie A",
@@ -48,8 +48,8 @@ const LEAGUE_NAMES = {
   N1: "🇳🇱 Hollanda Eredivisie",
   P1: "🇵🇹 Portekiz Primeira Liga",
   B1: "🇧🇪 Belçika Pro League",
-  SC0: "🏴󠁧󠁢󠁳󠁣󠁴󠁿 İskoçya Premiership",
-  SC1: "🏴󠁧󠁢󠁳󠁣󠁴󠁿 İskoçya Championship",
+  SC0: "🇬🇧 İskoçya Premiership",
+  SC1: "🇬🇧 İskoçya Championship",
   G1: "🇬🇷 Yunanistan Süper Lig",
   A1: "🇦🇹 Avusturya Bundesliga",
   SW1: "🇨🇭 İsviçre Süper Lig",
@@ -65,6 +65,8 @@ const matchList = document.getElementById("matchList");
 const statusMsg = document.getElementById("statusMsg");
 
 let currentData = null;
+let currentReportMap = new Map();
+let currentResultsMap = new Map();
 let onlyHighlights = false;
 
 function formatPct(val) {
@@ -98,30 +100,49 @@ function getLeagueName(code) {
   return LEAGUE_NAMES[code] || code || "Diğer";
 }
 
-function getInitials(name) {
-  if (!name) return "?";
-  const words = name.trim().split(/\s+/);
-  if (words.length === 1) return words[0].slice(0, 2).toUpperCase();
-  return (words[0][0] + words[1][0]).toUpperCase();
+function normTeam(name) {
+  return (name || "")
+    .toLowerCase()
+    .replace(/\b(fc|afc|kv|sc|sk|rc|us|club)\b/g, "")
+    .replace(/[^a-z0-9]/g, "");
 }
 
-function buildTeamHtml(name, logoUrl) {
-  const initials = getInitials(name);
-  const logoHtml = logoUrl
-    ? `<img class="team-logo" src="${logoUrl}" alt="${name}" loading="lazy" onerror="this.outerHTML='<span class=&quot;team-fallback&quot;>${initials}</span>'" />`
-    : `<span class="team-fallback">${initials}</span>`;
-  return `<span class="team-item">${logoHtml}<span class="team-name">${name}</span></span>`;
+function matchKey(league, home, away) {
+  return `${league || ""}|${normTeam(home)}|${normTeam(away)}`;
+}
+
+function buildTeamHtml(name) {
+  return `<span class="team-item"><span class="team-name">${name}</span></span>`;
 }
 
 function normalizeMatch(match) {
-  if (match.probs && match.best) {
-    return { ...match, idKey: match.match_id || match.id };
+  const mKey = matchKey(match.league_code, match.home, match.away);
+  const rMatch =
+    currentReportMap.get(match.match_id) ||
+    currentReportMap.get(mKey) ||
+    null;
+
+  const resMatch =
+    (rMatch && currentResultsMap.get(rMatch.match_id)) ||
+    currentResultsMap.get(match.match_id) ||
+    null;
+
+  // Skor bilgisini al (önce results/, yoksa maç objesinin kendi içinden)
+  let scoreText = null;
+  let hg = resMatch?.home_goals ?? match.home_goals;
+  let ag = resMatch?.away_goals ?? match.away_goals;
+  if (hg !== undefined && hg !== null && ag !== undefined && ag !== null) {
+    scoreText = `${hg}-${ag}`;
   }
 
-  const probs = {};
-  const mp = match.market_probs || {};
-  const co = match.consensus_odds || {};
+  const isFinished = match.status === "finished" || resMatch?.status === "final";
 
+  const probs = {};
+  let best = null;
+  let sourceTag = null;
+
+  // 1) Öncelik: BSD market_probs (canlı/başlamamış piyasa)
+  const mp = match.market_probs || {};
   Object.entries(mp).forEach(([k, v]) => {
     const mapped = BSD_MAP[k];
     const num = Number(v);
@@ -130,7 +151,21 @@ function normalizeMatch(match) {
     }
   });
 
-  if (Object.keys(probs).length === 0) {
+  if (Object.keys(probs).length > 0) {
+    sourceTag = "Piyasa";
+  } else if (rMatch && rMatch.probs) {
+    // 2) Yedek: Kilitli model raporu (biten maçlarda bile tahmin sağda kalır)
+    Object.entries(rMatch.probs).forEach(([k, v]) => {
+      const num = Number(v);
+      if (Number.isFinite(num) && num > 0) {
+        probs[k] = num;
+      }
+    });
+    best = rMatch.best || null;
+    sourceTag = "Kilitli Rapor";
+  } else {
+    // 3) Varsa consensus_odds'tan üret
+    const co = match.consensus_odds || {};
     Object.entries(co).forEach(([k, v]) => {
       const mapped = BSD_MAP[k];
       const num = Number(v);
@@ -138,43 +173,53 @@ function normalizeMatch(match) {
         probs[mapped] = 1 / num;
       }
     });
+    if (Object.keys(probs).length > 0) sourceTag = "Oran";
   }
 
-  if (probs.MS1 !== undefined || probs.MSX !== undefined || probs.MS2 !== undefined) {
+  if (probs["1X"] === undefined && (probs.MS1 !== undefined || probs.MSX !== undefined || probs.MS2 !== undefined)) {
     probs["1X"] = (probs.MS1 || 0) + (probs.MSX || 0);
     probs["12"] = (probs.MS1 || 0) + (probs.MS2 || 0);
     probs["X2"] = (probs.MSX || 0) + (probs.MS2 || 0);
   }
 
-  let best = null;
-  let bestVal = -1;
-  CORE_KEYS.forEach((k) => {
-    if (probs[k] !== undefined && probs[k] > bestVal) {
-      bestVal = probs[k];
-      best = k;
-    }
-  });
-
-  let reason = match.reason || "";
-  if (!reason) {
-    const parts = [];
-    const st =
-      match.status === "finished"
-        ? "Maç tamamlandı"
-        : match.status === "halftime"
-        ? "Devre arası"
-        : "Maç başlamadı";
-    parts.push(st);
-    if (match.lineup_status === "confirmed") parts.push("Kadrolar kesinleşti");
-    else if (match.lineup_status === "predicted") parts.push("Tahmini kadro");
-
-    const ha = match.home_summary?.absent_count;
-    const aa = match.away_summary?.absent_count;
-    if (ha != null || aa != null) {
-      parts.push(`Eksik: ${match.home} (${ha ?? "-"}) · ${match.away} (${aa ?? "-"})`);
-    }
-    reason = parts.join(" · ");
+  if (!best) {
+    let bestVal = -1;
+    CORE_KEYS.forEach((k) => {
+      if (probs[k] !== undefined && probs[k] > bestVal) {
+        bestVal = probs[k];
+        best = k;
+      }
+    });
   }
+
+  // Tahmin tuttu mu bilgisi (results/outcomes varsa)
+  let outcome = null;
+  if (best && resMatch?.outcomes && typeof resMatch.outcomes[best] === "boolean") {
+    outcome = resMatch.outcomes[best];
+  }
+
+  const parts = [];
+  const st = isFinished
+    ? scoreText
+      ? `Maç bitti (${scoreText})`
+      : "Maç tamamlandı"
+    : match.status === "halftime"
+    ? "Devre arası"
+    : "Maç başlamadı";
+  parts.push(st);
+  if (match.lineup_status === "confirmed") parts.push("Kadrolar kesinleşti");
+  else if (match.lineup_status === "predicted") parts.push("Tahmini kadro");
+
+  const ha = match.home_summary?.absent_count;
+  const aa = match.away_summary?.absent_count;
+  if (ha != null || aa != null) {
+    parts.push(`Eksik: ${match.home} (${ha ?? "-"}) · ${match.away} (${aa ?? "-"})`);
+  }
+  if (sourceTag === "Kilitli Rapor") {
+    parts.push("Tahmin maç öncesi kilitli rapordan alındı");
+  }
+
+  let reason = rMatch?.reason ? `${rMatch.reason} — ${parts.join(" · ")}` : parts.join(" · ");
 
   return {
     ...match,
@@ -182,13 +227,18 @@ function normalizeMatch(match) {
     probs,
     best,
     reason,
+    sourceTag,
+    scoreText,
+    isFinished,
+    outcome,
+    isHighlight: Boolean(rMatch?.isHighlight),
   };
 }
 
 function getSpecificNote(match, key) {
   if (!key) {
-    return match.status === "finished"
-      ? "Maç tamamlandığı için piyasa olasılıkları kapanmış."
+    return match.isFinished
+      ? "Maç tamamlandı; piyasa olasılıkları kapanmış ve eşleşen kilitli rapor bulunamadı."
       : "Bu maç için henüz piyasa olasılığı bulunmuyor.";
   }
   const p = match.probs || {};
@@ -196,47 +246,63 @@ function getSpecificNote(match, key) {
   const label = LABELS[key] || key;
   const pct = val !== undefined ? formatPct(val) : "-";
   const odd = formatFairOdd(val);
+  const srcText = match.sourceTag ? ` [${match.sourceTag}]` : "";
 
   if (key === "MS1") {
     const dc = p["1X"] !== undefined ? formatPct(p["1X"]) : "-";
-    return `<strong>${label}:</strong> ${pct} (Adil oran ${odd}). Kaybetmeme (1X) olasılığı ${dc}.`;
+    return `<strong>${label}${srcText}:</strong> ${pct} (Adil oran ${odd}). Kaybetmeme (1X) olasılığı ${dc}.`;
   }
   if (key === "MSX") {
     const noDraw = p["12"] !== undefined ? formatPct(p["12"]) : "-";
-    return `<strong>${label}:</strong> ${pct} (Adil oran ${odd}). Beraberlik dışı (12) ihtimali ${noDraw}.`;
+    return `<strong>${label}${srcText}:</strong> ${pct} (Adil oran ${odd}). Beraberlik dışı (12) ihtimali ${noDraw}.`;
   }
   if (key === "MS2") {
     const dc = p["X2"] !== undefined ? formatPct(p["X2"]) : "-";
-    return `<strong>${label}:</strong> ${pct} (Adil oran ${odd}). Kaybetmeme (X2) olasılığı ${dc}.`;
+    return `<strong>${label}${srcText}:</strong> ${pct} (Adil oran ${odd}). Kaybetmeme (X2) olasılığı ${dc}.`;
   }
   if (key === "KG_VAR") {
     const yok = p["KG_YOK"] !== undefined ? formatPct(p["KG_YOK"]) : "-";
-    return `<strong>${label}:</strong> ${pct} (Adil oran ${odd}). KG Yok olasılığı ${yok}.`;
+    return `<strong>${label}${srcText}:</strong> ${pct} (Adil oran ${odd}). KG Yok olasılığı ${yok}.`;
   }
   if (key === "O25") {
     const o15 = p["O15"] !== undefined ? formatPct(p["O15"]) : "-";
     const o35 = p["O35"] !== undefined ? formatPct(p["O35"]) : "-";
-    return `<strong>${label}:</strong> ${pct} (Adil oran ${odd}). 1.5 Üst: ${o15} · 3.5 Üst: ${o35}.`;
+    return `<strong>${label}${srcText}:</strong> ${pct} (Adil oran ${odd}). 1.5 Üst: ${o15} · 3.5 Üst: ${o35}.`;
   }
   if (key === "U25") {
     const u15 = p["U15"] !== undefined ? formatPct(p["U15"]) : "-";
     const u35 = p["U35"] !== undefined ? formatPct(p["U35"]) : "-";
-    return `<strong>${label}:</strong> ${pct} (Adil oran ${odd}). 1.5 Alt: ${u15} · 3.5 Alt: ${u35}.`;
+    return `<strong>${label}${srcText}:</strong> ${pct} (Adil oran ${odd}). 1.5 Alt: ${u15} · 3.5 Alt: ${u35}.`;
   }
-  return `<strong>${label}:</strong> ${pct} (Adil oran ${odd}).`;
+  return `<strong>${label}${srcText}:</strong> ${pct} (Adil oran ${odd}).`;
 }
 
-function createMatchRow(rawMatch, isHighlight = false) {
+function createMatchRow(rawMatch, forceHighlight = false) {
   const match = normalizeMatch(rawMatch);
+  const isHighlight = forceHighlight || match.isHighlight;
   const bestKey = match.best;
   const bestProb = bestKey ? (match.probs?.[bestKey] ?? 0) : 0;
-  const badgeText = bestKey
-    ? `${isHighlight ? "★ " : ""}${LABELS[bestKey] || bestKey}`
-    : match.status === "finished"
-    ? "Bitti"
-    : match.status === "halftime"
-    ? "İY"
-    : "Bekliyor";
+
+  let badgeText = "";
+  let badgeStyle = "";
+  if (bestKey) {
+    let statusPrefix = "";
+    if (match.outcome === true) {
+      statusPrefix = "✓ ";
+    } else if (match.outcome === false) {
+      statusPrefix = "✗ ";
+      badgeStyle = ' style="background:#fee2e2;color:#991b1b;border-color:#fecaca;"';
+    } else if (match.isFinished) {
+      statusPrefix = "Bitti · ";
+    }
+    badgeText = `${isHighlight ? "★ " : ""}${statusPrefix}${LABELS[bestKey] || bestKey}`;
+  } else {
+    badgeText = match.isFinished ? "Bitti" : match.status === "halftime" ? "İY" : "Bekliyor";
+  }
+
+  const centerText = match.scoreText
+    ? `<span class="row-vs" style="font-weight:700;color:#0f172a;padding:0 4px;">${match.scoreText}</span>`
+    : `<span class="row-vs">-</span>`;
 
   const details = document.createElement("details");
   details.className = `match-row${isHighlight ? " is-highlight" : ""}`;
@@ -258,11 +324,11 @@ function createMatchRow(rawMatch, isHighlight = false) {
     <summary>
       <span class="row-time">${formatTime(match.kickoff)}</span>
       <span class="row-teams">
-        ${buildTeamHtml(match.home, match.home_logo)}
-        <span class="row-vs">-</span>
-        ${buildTeamHtml(match.away, match.away_logo)}
+        ${buildTeamHtml(match.home)}
+        ${centerText}
+        ${buildTeamHtml(match.away)}
       </span>
-      <span class="row-pick">
+      <span class="row-pick"${badgeStyle}>
         <span class="row-pick-label">${badgeText}</span>
         ${bestKey ? `<span>${formatPct(bestProb)}</span>` : ""}
       </span>
@@ -295,8 +361,9 @@ function renderMatches() {
 
   const filtered = (currentData.matches || []).filter((m) => {
     const id = m.match_id || m.id;
+    const norm = normalizeMatch(m);
     const leagueOk = selectedLeague === "ALL" ? true : m.league_code === selectedLeague;
-    const hlOk = onlyHighlights ? highlightSet.has(id) : true;
+    const hlOk = onlyHighlights ? highlightSet.has(id) || norm.isHighlight : true;
     return leagueOk && hlOk;
   });
 
@@ -336,10 +403,41 @@ function renderMatches() {
 
 async function loadDate(dateStr) {
   statusMsg.textContent = "Veriler yükleniyor...";
+  currentReportMap = new Map();
+  currentResultsMap = new Map();
+
   try {
-    const res = await fetch(`./site_data/bsd/${dateStr}.json?v=${Date.now()}`);
-    if (!res.ok) throw new Error(`HTTP ${res.status}`);
-    currentData = await res.json();
+    const [bsdRes, repRes, resRes] = await Promise.allSettled([
+      fetch(`./site_data/bsd/${dateStr}.json?v=${Date.now()}`),
+      fetch(`./site_data/reports/${dateStr}.json?v=${Date.now()}`),
+      fetch(`./site_data/results/${dateStr}.json?v=${Date.now()}`),
+    ]);
+
+    if (bsdRes.status === "fulfilled" && bsdRes.value.ok) {
+      currentData = await bsdRes.value.json();
+    } else if (repRes.status === "fulfilled" && repRes.value.ok) {
+      currentData = await repRes.value.json();
+    } else {
+      throw new Error("Ne BSD ne de rapor dosyası okunabildi.");
+    }
+
+    if (repRes.status === "fulfilled" && repRes.value.ok) {
+      const repData = await repRes.value.json();
+      const hlSet = new Set(repData.highlight_ids || []);
+      (repData.matches || []).forEach((rm) => {
+        const enriched = { ...rm, isHighlight: hlSet.has(rm.match_id) };
+        if (rm.match_id) currentReportMap.set(rm.match_id, enriched);
+        currentReportMap.set(matchKey(rm.league_code, rm.home, rm.away), enriched);
+      });
+    }
+
+    if (resRes.status === "fulfilled" && resRes.value.ok) {
+      const resData = await resRes.value.json();
+      const rMatches = resData.matches || {};
+      Object.entries(rMatches).forEach(([id, val]) => {
+        currentResultsMap.set(id, val);
+      });
+    }
 
     const leagues = [...new Set((currentData.matches || []).map((m) => m.league_code))].sort();
     leagueSelect.innerHTML = `<option value="ALL">Tüm Ligler (${leagues.length} lig)</option>`;
