@@ -23,6 +23,7 @@ const LEAGUE_NAMES = {
   SP1: "İspanya La Liga",
   I1: "İtalya Serie A",
   F1: "Fransa Ligue 1",
+  N1: "Hollanda Eredivisie",
 };
 
 const CORE_KEYS = ["MS1", "MSX", "MS2", "KG_VAR", "O25", "U25"];
@@ -64,11 +65,14 @@ function formatDateTime(isoStr) {
   });
 }
 
+function getLeagueName(code) {
+  return LEAGUE_NAMES[code] || code || "Diğer";
+}
+
 function createCard(match, isHighlight = false) {
   const bestKey = match.best;
   const bestProb = match.probs?.[bestKey] ?? 0;
   const bestLabel = LABELS[bestKey] || bestKey;
-  const leagueLabel = LEAGUE_NAMES[match.league_code] || match.league_code || "-";
 
   const card = document.createElement("article");
   card.className = `card${isHighlight ? " is-highlight" : ""}`;
@@ -77,9 +81,8 @@ function createCard(match, isHighlight = false) {
     const p = match.probs?.[key];
     if (p === undefined) return "";
     const isTop = key === bestKey;
-    const isLowOdd = p >= 0.72 && !isTop;
     return `
-      <div class="prob-item${isTop ? " top" : ""}${isLowOdd ? " low-odd-note" : ""}">
+      <div class="prob-item${isTop ? " top" : ""}">
         <div class="prob-key">${LABELS[key] || key}</div>
         <div class="prob-pct">${formatPct(p)}</div>
         <div class="prob-fair">Oran: ${formatFairOdd(p)}</div>
@@ -89,8 +92,8 @@ function createCard(match, isHighlight = false) {
 
   card.innerHTML = `
     <div class="card-head">
-      <span class="league-badge">${leagueLabel}</span>
-      <span>${formatTime(match.kickoff)}</span>
+      <span>${getLeagueName(match.league_code)}</span>
+      <span class="time-badge">${formatTime(match.kickoff)}</span>
     </div>
     <div class="teams">
       <span>${match.home}</span>
@@ -99,16 +102,19 @@ function createCard(match, isHighlight = false) {
     </div>
     <div class="best-box">
       <div>
-        <div class="best-label">${isHighlight ? "Öne Çıkan Seçim" : "En Olası Seçim"}</div>
+        <div class="best-label">${isHighlight ? "Öne Çıkan" : "En Olası"}</div>
         <div class="best-value">${bestLabel}</div>
       </div>
       <div class="best-metrics">
         <div class="best-prob">${formatPct(bestProb)}</div>
-        <div class="best-odds">Karşılık oran: ${formatFairOdd(bestProb)}</div>
+        <div class="best-odds">Adil oran: ${formatFairOdd(bestProb)}</div>
       </div>
     </div>
-    <div class="prob-grid">${probItemsHtml}</div>
-    ${match.reason ? `<div class="reason">${match.reason}</div>` : ""}
+    <details class="card-details">
+      <summary>İstatistik ve diğer olasılıklar ▾</summary>
+      <div class="prob-grid">${probItemsHtml}</div>
+      ${match.reason ? `<div class="reason">${match.reason}</div>` : ""}
+    </details>
   `;
 
   return card;
@@ -134,7 +140,36 @@ function renderMatches() {
     highlightSection.classList.add("hidden");
   }
 
-  filtered.forEach((m) => matchList.appendChild(createCard(m, highlightSet.has(m.match_id))));
+  // Liglere göre grupla
+  const groups = {};
+  filtered.forEach((m) => {
+    const code = m.league_code || "OTHER";
+    if (!groups[code]) groups[code] = [];
+    groups[code].push(m);
+  });
+
+  // matchList'i lig gruplarına uygun tek sütunlu kapsayıcı olarak kullan
+  matchList.className = "";
+  Object.keys(groups)
+    .sort()
+    .forEach((code) => {
+      const groupWrap = document.createElement("div");
+      groupWrap.className = "league-group";
+
+      const title = document.createElement("div");
+      title.className = "league-group-title";
+      title.textContent = `${getLeagueName(code)} (${groups[code].length})`;
+      groupWrap.appendChild(title);
+
+      const grid = document.createElement("div");
+      grid.className = "cards-grid";
+      groups[code].forEach((m) =>
+        grid.appendChild(createCard(m, highlightSet.has(m.match_id)))
+      );
+      groupWrap.appendChild(grid);
+
+      matchList.appendChild(groupWrap);
+    });
 
   statusMsg.textContent = filtered.length === 0 ? "Bu filtreye uygun maç bulunamadı." : "";
 }
@@ -151,7 +186,7 @@ async function loadDate(dateStr) {
     leagues.forEach((lg) => {
       const opt = document.createElement("option");
       opt.value = lg;
-      opt.textContent = LEAGUE_NAMES[lg] || lg;
+      opt.textContent = getLeagueName(lg);
       leagueSelect.appendChild(opt);
     });
 
